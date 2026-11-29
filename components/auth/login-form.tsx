@@ -110,7 +110,7 @@ export function LoginForm() {
           <div className="auth-copy">
             <p className="eyebrow">Вхід для команди клубу</p>
             <h1 id="login-title">Раді бачити знову</h1>
-            <p>Увійдіть за адресою та паролем, які надав адміністратор.</p>
+            <p>Увійдіть за електронною адресою та чинним паролем. Якщо вже змінювали тимчасовий пароль, використовуйте власний.</p>
           </div>
           <form ref={formRef} className="auth-form" onSubmit={signIn}>
             <label>Електронна адреса<input name="email" type="email" inputMode="email" autoComplete="username" autoCapitalize="none" spellCheck={false} placeholder="name@example.com" disabled={busy} required /></label>

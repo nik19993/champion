@@ -269,14 +269,16 @@ test("local and declarative Auth defaults are staff-only", async () => {
 });
 
 test("password recovery waits for a session and completes the profile workflow", async () => {
-  const [resetPage, authGate] = await Promise.all([
+  const [resetPage, authGate, updateForm] = await Promise.all([
     readFile(passwordResetUrl, "utf8"),
     readFile(authGateUrl, "utf8"),
+    readFile(new URL("../components/auth/password-update-form.tsx", import.meta.url), "utf8"),
   ]);
   assert.match(resetPage, /auth\.getSession\(\)/);
   assert.match(resetPage, /event === "PASSWORD_RECOVERY"/);
-  assert.match(resetPage, /rpc\("complete_password_change"\)/);
-  assert.match(resetPage, /minLength=\{12\}/);
+  assert.match(resetPage, /<PasswordUpdateForm/);
+  assert.match(updateForm, /rpc\("complete_password_change"\)/);
+  assert.match(updateForm, /minLength=\{12\}/);
   assert.match(authGate, /event === "PASSWORD_RECOVERY"[\s\S]{0,160}window\.location\.replace\("\/password-reset\/"\)/);
 });
 
