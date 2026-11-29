@@ -51,7 +51,7 @@ try {
  const visible=async()=> (await db.query("select id from methodology_tasks where is_active order by id")).rows.map(row=>row.id);
  const mainBefore=new Map();
  for(const scope of ["U16","U17"]) {await identity(staff.get(scope));mainBefore.set(scope,await visible());}
- await owner();await db.exec(await fs.readFile(path.join(root,"supabase/migrations/20261129210000_location_curriculum_access.sql"),"utf8"));
+ await owner();await db.exec(await fs.readFile(path.join(root,"supabase/migrations/20261129195350_location_curriculum_access.sql"),"utf8"));
  check(await catalogHash(),originalHash,"the migration changes no catalog rows");
  check(await untouchedPolicyHash(),originalPolicies,"all other RLS policies remain byte-for-byte unchanged");
  check(await scalar("select location_min_age as value from (select private.location_min_age('A') as location_min_age) x"),6,"membership age bands stay unchanged");
