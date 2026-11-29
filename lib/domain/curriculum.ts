@@ -1,6 +1,17 @@
 import type { EventItem, GroupSummary, MethodologyTask } from "./types";
 import { groupAge } from "./seasons.ts";
-import { locationAgeRange } from "./location-groups.ts";
+const LOCATION_CURRICULUM_AGES = {
+  Junior: { min: 7, max: 7 },
+  A: { min: 7, max: 8 },
+  B: { min: 9, max: 12 },
+  C: { min: 13, max: 17 },
+} as const;
+
+// Curriculum access is independent of the age bands used for player membership.
+export function locationCurriculumRange(group: { group_kind?: string; team_suffix?: string | null } | undefined) {
+  if (group?.group_kind !== "location" || !group.team_suffix || !Object.hasOwn(LOCATION_CURRICULUM_AGES, group.team_suffix)) return null;
+  return LOCATION_CURRICULUM_AGES[group.team_suffix as keyof typeof LOCATION_CURRICULUM_AGES];
+}
 export const TASK_SELECT = "id, phase, level, component, title, description, age_from, age_to, sort_order, is_active, audience, goalkeeper_stage, context";
 export function taskLabel(task: Pick<MethodologyTask,"component"|"title"|"description">) {
   const title=task.title.trim();
@@ -19,9 +30,11 @@ export function taskForGroup(
     const stage=group.team_suffix ?? /([ABC])$/.exec(group.display_code ?? group.code)?.[1];
     return task.audience === "goalkeeper" && task.goalkeeper_stage === stage;
   }
+  if (group.group_kind === "location") {
+    const range = locationCurriculumRange(group);
+    return range !== null && (task.audience ?? "field") === "field" && task.age_from === task.age_to && task.age_from >= range.min && task.age_from <= range.max;
+  }
   const age = groupAge(group);
-  const range = locationAgeRange(group);
-  if (range) return (task.audience ?? "field") === "field" && task.age_from === task.age_to && task.age_from >= range.min && task.age_from <= range.max;
   if (age === null || (task.audience ?? "field") !== "field" || task.age_from !== task.age_to) return false;
   return task.age_from === age || (use === "planning" && age === 6 && task.age_from === 7);
 }

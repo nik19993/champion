@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fixedTrainingVenue, groupsInScope, groupScopeOptions, locationAgeRange, locationCategoryLabel, locationGroupCode } from '../lib/domain/location-groups.ts';
-import { taskForGroup } from '../lib/domain/curriculum.ts';
+import { locationCurriculumRange, taskForGroup } from '../lib/domain/curriculum.ts';
 import { previewSeason } from '../lib/domain/seasons.ts';
 
 const main = { id:'main',code:'U9A',age:9,group_kind:'age',location_id:null,cohort_birth_year:2018 };
@@ -30,22 +30,50 @@ test('location names preserve the agreed A/B/C age bands',()=>{
   for(const [category,min,max] of [['A',6,8],['B',9,12],['C',13,17]]) {
     const group={...one,team_suffix:category};
     assert.deepEqual([locationAgeRange(group).min,locationAgeRange(group).max],[min,max]);
-    for(let age=4;age<=18;age++) {
-      const task={is_active:true,audience:'field',age_from:age,age_to:age};
-      assert.equal(taskForGroup(task,group),age>=min&&age<=max);
-      assert.equal(taskForGroup({...task,audience:'goalkeeper'},group),false);
-    }
   }
 });
 
-test('Junior has its own category without an invented age band or curriculum',()=>{
+test('Junior uses U7 curriculum without inventing a player age band',()=>{
   const junior={...other, id:'junior', team_suffix:'Junior', code:locationGroupCode(15,'Junior')};
   assert.equal(junior.code,'Локація № 15 Junior');
   assert.equal(locationAgeRange(junior),null);
   assert.equal(locationCategoryLabel(junior),'Junior');
   assert.equal(fixedTrainingVenue(junior,'training'),'hall15');
   assert.deepEqual(groupsInScope([...groups,junior],'location:school15').map(g=>g.id),['other','junior']);
-  for(let age=4;age<=18;age++) assert.equal(taskForGroup({is_active:true,audience:'field',age_from:age,age_to:age},junior),false);
+  assert.deepEqual(locationCurriculumRange(junior),{min:7,max:7});
+  for(let age=4;age<=18;age++) assert.equal(taskForGroup({is_active:true,audience:'field',age_from:age,age_to:age},junior),age===7);
+});
+
+test('location curricula include every task in the confirmed ranges in both program and planning',()=>{
+  const catalog=[];
+  for(let age=6;age<=18;age++) for(const phase of ['attack','defence']) for(const level of ['individual','group','team']) for(const context of ['play','standard']) {
+    catalog.push({id:`${age}-${phase}-${level}-${context}`,is_active:true,audience:'field',age_from:age,age_to:age,phase,level,context});
+  }
+  for(const [category,min,max] of [['Junior',7,7],['A',7,8],['B',9,12],['C',13,17]]) {
+    const group={...one,team_suffix:category};
+    const expected=catalog.filter(task=>task.age_from>=min&&task.age_from<=max).map(task=>task.id);
+    for(const use of ['program','planning']) {
+      assert.deepEqual(catalog.filter(task=>taskForGroup(task,group,use)).map(task=>task.id),expected);
+      for(const task of catalog) {
+        assert.equal(taskForGroup({...task,is_active:false},group,use),false);
+        assert.equal(taskForGroup({...task,audience:'goalkeeper'},group,use),false);
+        assert.equal(taskForGroup({...task,age_to:task.age_from+1},group,use),false);
+      }
+    }
+  }
+  for(const suffix of [null,'D','toString']) {
+    const unknown={...one,team_suffix:suffix,age:7,display_age:7};
+    assert.equal(locationCurriculumRange(unknown),null);
+    assert.equal(catalog.some(task=>taskForGroup(task,unknown,'planning')),false);
+  }
+});
+
+test('location access does not merge the primary U16 and U17 catalogs',()=>{
+  for(const age of [16,17]) for(const use of ['program','planning']) {
+    const group={...main,code:`U${age}`,age,display_age:age};
+    assert.equal(locationCurriculumRange(group),null);
+    for(let taskAge=6;taskAge<=18;taskAge++) assert.equal(taskForGroup({is_active:true,audience:'field',age_from:taskAge,age_to:taskAge},group,use),taskAge===age);
+  }
 });
 
 test('location training uses its assigned hall while games retain their venue choice',()=>{

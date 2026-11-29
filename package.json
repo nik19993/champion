@@ -1,6 +1,6 @@
 {
   "name": "champion-football-school",
-  "version": "0.2.38",
+  "version": "0.2.39",
   "private": true,
   "engines": {
     "node": ">=22.13.0"
