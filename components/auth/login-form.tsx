@@ -1,12 +1,22 @@
 "use client";
 
 import Image from "next/image";
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import { getSupabaseBrowserClient, isSupabaseConfigured } from "@/lib/supabase/client";
 
+function signInErrorMessage(error: unknown) {
+  const details = error && typeof error === "object" ? error as { code?: string; status?: number; name?: string } : {};
+  if (details.code === "invalid_credentials") return "Неправильна електронна адреса або пароль.";
+  if (details.code === "email_not_confirmed") return "Електронну адресу ще не підтверджено. Зверніться до адміністратора.";
+  if (details.status === 429 || details.code === "over_request_rate_limit") return "Забагато спроб входу. Зачекайте трохи й повторіть спробу.";
+  if (details.status && details.status >= 500) return "Сервіс входу тимчасово недоступний. Повторіть спробу трохи пізніше.";
+  if (error instanceof TypeError || details.name === "AuthRetryableFetchError" || details.status === 0) return "Не вдалося з’єднатися із сервісом входу. Перевірте інтернет і повторіть спробу.";
+  return "Не вдалося підтвердити вхід. Повторіть спробу.";
+}
+
 export function LoginForm() {
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
+  const formRef = useRef<HTMLFormElement>(null);
+  const requestInFlight = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -18,28 +28,49 @@ export function LoginForm() {
 
   async function signIn(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (requestInFlight.current) return;
+    const form = event.currentTarget;
+    // Read native autofill values before busy state disables the inputs.
+    const values = new FormData(form);
+    const normalizedEmail = String(values.get("email") ?? "").trim().toLowerCase();
+    const password = String(values.get("password") ?? "");
+    const emailInput = form.elements.namedItem("email") as HTMLInputElement | null;
+    if (emailInput) emailInput.value = normalizedEmail;
     setError(null);
     setMessage(null);
     if (!isSupabaseConfigured) {
       setError("Production-каркас готовий, але це середовище ще не підключене до Supabase.");
       return;
     }
-    setBusy(true);
-    const normalizedEmail = email.trim().toLowerCase();
-    const { data: signInData, error: signInError } = await getSupabaseBrowserClient().auth.signInWithPassword({ email: normalizedEmail, password });
-    setBusy(false);
-    if (signInError || !signInData.session) {
-      setError("Неправильна електронна адреса або пароль.");
+    if (!normalizedEmail || !password) {
+      setError("Введіть електронну адресу та пароль.");
       return;
     }
-    setEmail(normalizedEmail);
-    window.localStorage.setItem("champion:shared-device", String(sharedDevice));
+    requestInFlight.current = true;
+    setBusy(true);
+    try {
+      const { data, error } = await getSupabaseBrowserClient().auth.signInWithPassword({ email: normalizedEmail, password });
+      if (error || !data.session) { setError(signInErrorMessage(error)); return; }
+      const passwordInput = form.elements.namedItem("password") as HTMLInputElement | null;
+      if (passwordInput) passwordInput.value = "";
+      window.localStorage.setItem("champion:shared-device", String(sharedDevice));
+    } catch (error) {
+      setError(signInErrorMessage(error));
+    } finally {
+      requestInFlight.current = false;
+      setBusy(false);
+    }
   }
 
   async function resetPassword() {
+    if (requestInFlight.current) return;
+    const form = formRef.current;
+    const normalizedEmail = form ? String(new FormData(form).get("email") ?? "").trim().toLowerCase() : "";
+    const emailInput = form?.elements.namedItem("email") as HTMLInputElement | null;
+    if (emailInput) emailInput.value = normalizedEmail;
     setError(null);
     setMessage(null);
-    if (!email.trim()) {
+    if (!normalizedEmail) {
       setError("Спочатку введіть електронну адресу.");
       return;
     }
@@ -47,15 +78,19 @@ export function LoginForm() {
       setError("Середовище ще не підключене до Supabase.");
       return;
     }
+    requestInFlight.current = true;
     setBusy(true);
-    const redirectTo = `${window.location.origin}/password-reset/`;
-    const { error: resetError } = await getSupabaseBrowserClient().auth.resetPasswordForEmail(email.trim(), { redirectTo });
-    setBusy(false);
-    if (resetError) {
-      setError("Не вдалося надіслати лист. Спробуйте ще раз або зверніться до адміністратора.");
-      return;
+    try {
+      const redirectTo = `${window.location.origin}/password-reset/`;
+      const { error } = await getSupabaseBrowserClient().auth.resetPasswordForEmail(normalizedEmail, { redirectTo });
+      if (error) { setError("Не вдалося надіслати лист. Спробуйте ще раз або зверніться до адміністратора."); return; }
+      setMessage("Якщо користувач існує, посилання для відновлення надіслано на вказану адресу.");
+    } catch {
+      setError("Не вдалося надіслати лист. Перевірте інтернет і повторіть спробу.");
+    } finally {
+      requestInFlight.current = false;
+      setBusy(false);
     }
-    setMessage("Якщо користувач існує, посилання для відновлення надіслано на вказану адресу.");
   }
 
   return (
@@ -77,9 +112,9 @@ export function LoginForm() {
             <h1 id="login-title">Раді бачити знову</h1>
             <p>Увійдіть за адресою та паролем, які надав адміністратор.</p>
           </div>
-          <form className="auth-form" onSubmit={signIn}>
-            <label>Електронна адреса<input type="email" inputMode="email" autoComplete="username" autoCapitalize="none" spellCheck={false} value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@example.com" required /></label>
-            <label>Пароль<input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required /></label>
+          <form ref={formRef} className="auth-form" onSubmit={signIn}>
+            <label>Електронна адреса<input name="email" type="email" inputMode="email" autoComplete="username" autoCapitalize="none" spellCheck={false} placeholder="name@example.com" disabled={busy} required /></label>
+            <label>Пароль<input name="password" type="password" autoComplete="current-password" disabled={busy} required /></label>
             <label className="session-option"><input type="checkbox" checked={sharedDevice} onChange={(event) => setSharedDevice(event.target.checked)} /><span><b>Це спільний комп’ютер</b><small>{sharedDevice ? "Автоматичний вихід після 30 хвилин бездіяльності." : "На особистому пристрої вхід зберігатиметься до 8 годин бездіяльності."}</small></span></label>
             {error && <p className="form-message error" role="alert">{error}</p>}
             {message && <p className="form-message success" role="status">{message}</p>}

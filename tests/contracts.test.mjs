@@ -598,8 +598,8 @@ test("coach signs in with login and password while MFA remains administrator-onl
   assert.match(auth, /state\.profile\.role === "admin" && !mfaVerified/);
   assert.doesNotMatch(auth, /state\.profile\.role === "coach"[^\n]*MfaGate/);
   assert.match(login, /signInWithPassword/);
-  assert.match(login, /email\.trim\(\)\.toLowerCase\(\)/);
-  assert.match(login, /!signInData\.session/);
+  // Autofill, email normalization and missing-session responses are exercised
+  // through the rendered AuthGate in scripts/verify-login-input-ui.mjs.
   assert.match(login, /Тренер входить лише за логіном і паролем/);
   assert.match(login, /Двоетапне підтвердження застосовується тільки до адміністратора/);
 });
