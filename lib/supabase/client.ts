@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { createAuthFetch } from "./auth-fetch";
 
 import type { Database } from "@/lib/supabase/database.types";
 
@@ -18,6 +19,7 @@ export function getSupabaseBrowserClient(): SupabaseClient<Database> {
   }
   if (!browserClient) {
     browserClient = createClient<Database>(url, publishableKey, {
+      global: { fetch: createAuthFetch() },
       auth: {
         persistSession: true,
         autoRefreshToken: true,

@@ -4,15 +4,19 @@ import { AuthGate } from "../../components/auth/auth-gate";
 // Synthetic accounts and responses only. No request reaches a real Auth service.
 const subscribers = new Set();
 const qa = {
-  mode: "invalid", calls: [], resetCalls: [], session: null, release: null,
+  mode: new URL(location.href).searchParams.get("mode") ?? "invalid", calls: [], resetCalls: [], session: null, release: null, pendingSessions: [], pendingProfiles: [],
   emit(event, session = qa.session) { for (const callback of subscribers) callback(event, session); },
 };
 qa.client = {
   auth: {
-    async getSession() { return { data: { session: qa.session }, error: null }; },
+    async getSession() {
+      if (qa.mode === "session-pending") return new Promise(resolve => qa.pendingSessions.push(resolve));
+      if (qa.mode === "session-error") throw new TypeError("Synthetic session failure");
+      return { data: { session: qa.session }, error: null };
+    },
     onAuthStateChange(callback) {
       subscribers.add(callback);
-      queueMicrotask(() => callback("INITIAL_SESSION", qa.session));
+      if (!qa.mode.startsWith("session-")) queueMicrotask(() => callback("INITIAL_SESSION", qa.session));
       return { data: { subscription: { unsubscribe() { subscribers.delete(callback); } } } };
     },
     async signInWithPassword(credentials) {
@@ -34,11 +38,15 @@ qa.client = {
       qa.resetCalls.push({ email, options });
       return { data: {}, error: null };
     },
-    async signOut() { qa.session = null; qa.emit("SIGNED_OUT", null); return { error: null }; },
+    async signOut() { if(qa.mode==="signout-error")throw new TypeError("Synthetic signout failure");qa.session = null; qa.emit("SIGNED_OUT", null); return { error: null }; },
   },
-  from() { return { select() { return { eq() { return { async maybeSingle() {
-    return { data: { id: "synthetic-coach", full_name: "Тестовий тренер", role: "coach", status: "active", must_change_password: false }, error: null };
+  from() { return { select() { return { eq() { return { abortSignal() { return this; }, async maybeSingle() {
+    if (qa.mode === "profile-pending") return new Promise(resolve => qa.pendingProfiles.push(resolve));
+    if (qa.mode === "profile-error") return {data:null,error:{message:"Synthetic profile failure"}};
+    if (qa.mode === "profile-missing") return {data:null,error:null};
+    return { data: { id: "synthetic-coach", full_name: "Тестовий тренер", role: qa.mode === "admin" ? "admin" : "coach", status: qa.mode === "suspended" ? "suspended" : qa.mode === "invited" ? "invited" : "active", must_change_password: qa.mode === "first-password" }, error: null };
   } }; } }; } }; },
 };
+if (["profile-pending","profile-error","profile-missing","suspended","invited","admin","first-password"].includes(qa.mode)) qa.session={user:{id:"synthetic-coach"}};
 window.loginInputQa = qa;
 createRoot(document.getElementById("root")).render(<AuthGate />);

@@ -8,6 +8,7 @@ import { MfaGate } from "@/components/auth/mfa-gate";
 import { PasswordChange } from "@/components/auth/password-change";
 import type { Profile } from "@/lib/auth/types";
 import { getSupabaseBrowserClient, isSupabaseConfigured } from "@/lib/supabase/client";
+import { AuthCheckTimeoutError, withAuthCheckTimeout } from "@/lib/auth/check-timeout";
 
 type State =
   | { kind: "checking" }
@@ -15,11 +16,12 @@ type State =
   | { kind: "blocked"; message: string }
   | { kind: "ready"; session: Session; profile: Profile };
 
-async function resolveProfile(client: SupabaseClient, session: Session): Promise<State> {
+async function resolveProfile(client: SupabaseClient, session: Session, signal: AbortSignal): Promise<State> {
   const { data, error } = await client
     .from("profiles")
     .select("id, full_name, first_name, last_name, middle_name, email, role, status, must_change_password")
     .eq("id", session.user.id)
+    .abortSignal(signal)
     .maybeSingle();
 
   if (error) return { kind: "blocked", message: "Не вдалося перевірити профіль. Спробуйте увійти ще раз." };
@@ -34,6 +36,10 @@ export function AuthGate() {
   const [state, setState] = useState<State>(() => isSupabaseConfigured ? { kind: "checking" } : { kind: "signed-out" });
   const [mfaVerified, setMfaVerified] = useState(false);
   const [passwordChangedUserId, setPasswordChangedUserId] = useState<string | null>(null);
+  const [checkAttempt, setCheckAttempt] = useState(0);
+  const [signingOut, setSigningOut] = useState(false);
+  const [signOutError, setSignOutError] = useState<string | null>(null);
+  const signOutInFlight = useRef(false);
   const readyUserId = useRef<string | null>(null);
   const handleMfaVerified = useCallback(() => setMfaVerified(true), []);
   const handleMfaRequired = useCallback(() => setMfaVerified(false), []);
@@ -57,9 +63,11 @@ export function AuthGate() {
     let active = true;
     let resolution = 0;
     let authTimer: number | undefined;
+    let profileRequest: AbortController | undefined;
 
     async function applySession(session: Session | null) {
       if (!active) return;
+      profileRequest?.abort();
       const request = ++resolution;
       if (session && readyUserId.current === session.user.id) {
         setState((current) => current.kind === "ready" ? { ...current, session } : current);
@@ -73,12 +81,14 @@ export function AuthGate() {
         return;
       }
       setState({ kind: "checking" });
+      const controller = new AbortController();
+      profileRequest = controller;
       let next: State;
       try {
-        next = await resolveProfile(client, session);
-      } catch {
-        next = { kind: "blocked", message: "Не вдалося перевірити профіль. Спробуйте увійти ще раз." };
-      }
+        next = await withAuthCheckTimeout(resolveProfile(client, session, controller.signal));
+      } catch (error) {
+        next = { kind: "blocked", message: error instanceof AuthCheckTimeoutError ? "Перевірка профілю триває надто довго. Перевірте інтернет і повторіть спробу." : "Не вдалося перевірити профіль. Спробуйте увійти ще раз." };
+      } finally { controller.abort(); }
       if (active && request === resolution) {
         readyUserId.current = next.kind === "ready" ? next.profile.id : null;
         setState(next);
@@ -86,11 +96,11 @@ export function AuthGate() {
     }
 
     const initialResolution = resolution;
-    void client.auth.getSession().then(({ data }) => {
+    void withAuthCheckTimeout(client.auth.getSession()).then(({ data }) => {
       if (active && resolution === initialResolution) return applySession(data.session);
-    }).catch(() => {
+    }).catch((error) => {
       if (active && resolution === initialResolution) {
-        setState({ kind: "blocked", message: "Не вдалося відновити сесію. Спробуйте увійти ще раз." });
+        setState({ kind: "blocked", message: error instanceof AuthCheckTimeoutError ? "Не вдалося дочекатися перевірки сесії. Перевірте інтернет і повторіть спробу." : "Не вдалося відновити сесію. Спробуйте увійти ще раз." });
       }
     });
     const { data: listener } = client.auth.onAuthStateChange((event, session) => {
@@ -108,9 +118,30 @@ export function AuthGate() {
     return () => {
       active = false;
       window.clearTimeout(authTimer);
+      profileRequest?.abort();
       listener.subscription.unsubscribe();
     };
-  }, []);
+  }, [checkAttempt]);
+
+  function retryCheck() {
+    setSignOutError(null);
+    readyUserId.current = null;
+    setState({ kind: "checking" });
+    setCheckAttempt(attempt => attempt + 1);
+  }
+
+  async function returnToLogin() {
+    if (signOutInFlight.current) return;
+    signOutInFlight.current = true;
+    setSigningOut(true); setSignOutError(null);
+    try {
+      const { error } = await withAuthCheckTimeout(getSupabaseBrowserClient().auth.signOut());
+      if (error) throw error;
+      readyUserId.current = null;
+      setState({ kind: "signed-out" });
+    } catch { setSignOutError("Не вдалося завершити сеанс. Перевірте інтернет і повторіть спробу."); }
+    finally { signOutInFlight.current = false; setSigningOut(false); }
+  }
 
   if (state.kind === "checking") {
     return <main className="loading-screen"><span className="loading-star" aria-hidden="true">★</span><p>Перевіряємо захищений доступ…</p></main>;
@@ -119,7 +150,7 @@ export function AuthGate() {
   if (state.kind === "blocked") {
     return (
       <main className="loading-screen">
-        <section className="status-card"><span aria-hidden="true">✦</span><h1>Доступ недоступний</h1><p>{state.message}</p><button className="primary-button" onClick={() => void getSupabaseBrowserClient().auth.signOut()}>Повернутися до входу</button></section>
+        <section className="status-card"><span aria-hidden="true">✦</span><h1>Доступ недоступний</h1><p>{state.message}</p>{signOutError && <p role="alert">{signOutError}</p>}<div className="auth-retry-actions"><button className="primary-button" disabled={signingOut} onClick={retryCheck}>Повторити перевірку</button><button className="primary-button" disabled={signingOut} onClick={() => void returnToLogin()}>Повернутися до входу</button></div></section>
       </main>
     );
   }

@@ -1,12 +1,15 @@
 "use client";
 
 import Image from "next/image";
-import { FormEvent, useEffect, useRef, useState } from "react";
+import { Eye, EyeOff } from "lucide-react";
+import { FormEvent, useEffect, useId, useRef, useState } from "react";
 import { getSupabaseBrowserClient, isSupabaseConfigured } from "@/lib/supabase/client";
+
+const INVALID_CREDENTIALS_MESSAGE = "Неправильна електронна адреса або пароль.";
 
 function signInErrorMessage(error: unknown) {
   const details = error && typeof error === "object" ? error as { code?: string; status?: number; name?: string } : {};
-  if (details.code === "invalid_credentials") return "Неправильна електронна адреса або пароль.";
+  if (details.code === "invalid_credentials") return INVALID_CREDENTIALS_MESSAGE;
   if (details.code === "email_not_confirmed") return "Електронну адресу ще не підтверджено. Зверніться до адміністратора.";
   if (details.status === 429 || details.code === "over_request_rate_limit") return "Забагато спроб входу. Зачекайте трохи й повторіть спробу.";
   if (details.status && details.status >= 500) return "Сервіс входу тимчасово недоступний. Повторіть спробу трохи пізніше.";
@@ -21,9 +24,12 @@ export function LoginForm() {
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [sharedDevice, setSharedDevice] = useState(false);
+  const [passwordVisible, setPasswordVisible] = useState(false);
+  const passwordId = useId();
 
   useEffect(() => {
-    setSharedDevice(window.localStorage.getItem("champion:shared-device") === "true");
+    try { setSharedDevice(window.localStorage.getItem("champion:shared-device") === "true"); }
+    catch { /* This preference is optional when browser storage is restricted. */ }
   }, []);
 
   async function signIn(event: FormEvent<HTMLFormElement>) {
@@ -46,6 +52,7 @@ export function LoginForm() {
       setError("Введіть електронну адресу та пароль.");
       return;
     }
+    if (!form.checkValidity()) { setError("Перевірте правильність електронної адреси."); form.reportValidity(); return; }
     requestInFlight.current = true;
     setBusy(true);
     try {
@@ -53,7 +60,8 @@ export function LoginForm() {
       if (error || !data.session) { setError(signInErrorMessage(error)); return; }
       const passwordInput = form.elements.namedItem("password") as HTMLInputElement | null;
       if (passwordInput) passwordInput.value = "";
-      window.localStorage.setItem("champion:shared-device", String(sharedDevice));
+      try { window.localStorage.setItem("champion:shared-device", String(sharedDevice)); }
+      catch { /* A saved preference is not a prerequisite for a valid sign-in. */ }
     } catch (error) {
       setError(signInErrorMessage(error));
     } finally {
@@ -74,6 +82,7 @@ export function LoginForm() {
       setError("Спочатку введіть електронну адресу.");
       return;
     }
+    if (emailInput && !emailInput.checkValidity()) { setError("Перевірте правильність електронної адреси."); emailInput.reportValidity(); return; }
     if (!isSupabaseConfigured) {
       setError("Середовище ще не підключене до Supabase.");
       return;
@@ -112,11 +121,12 @@ export function LoginForm() {
             <h1 id="login-title">Раді бачити знову</h1>
             <p>Увійдіть за електронною адресою та чинним паролем. Якщо вже змінювали тимчасовий пароль, використовуйте власний.</p>
           </div>
-          <form ref={formRef} className="auth-form" onSubmit={signIn}>
+          <form ref={formRef} className="auth-form" onSubmit={signIn} noValidate>
             <label>Електронна адреса<input name="email" type="email" inputMode="email" autoComplete="username" autoCapitalize="none" spellCheck={false} placeholder="name@example.com" disabled={busy} required /></label>
-            <label>Пароль<input name="password" type="password" autoComplete="current-password" disabled={busy} required /></label>
+            <div className="auth-password-field"><label htmlFor={passwordId}>Пароль</label><div className="auth-password-control"><input id={passwordId} name="password" type={passwordVisible ? "text" : "password"} autoComplete="current-password" disabled={busy} required /><button type="button" aria-label={passwordVisible ? "Приховати пароль" : "Показати пароль"} aria-pressed={passwordVisible} disabled={busy} onClick={() => setPasswordVisible(value => !value)}>{passwordVisible ? <EyeOff size={20} aria-hidden="true" /> : <Eye size={20} aria-hidden="true" />}</button></div></div>
             <label className="session-option"><input type="checkbox" checked={sharedDevice} onChange={(event) => setSharedDevice(event.target.checked)} /><span><b>Це спільний комп’ютер</b><small>{sharedDevice ? "Автоматичний вихід після 30 хвилин бездіяльності." : "На особистому пристрої вхід зберігатиметься до 8 годин бездіяльності."}</small></span></label>
             {error && <p className="form-message error" role="alert">{error}</p>}
+            {error === INVALID_CREDENTIALS_MESSAGE && <p className="auth-autofill-hint">Автозаповнення може містити старі дані. Введіть електронну адресу й чинний пароль вручну.</p>}
             {message && <p className="form-message success" role="status">{message}</p>}
             <button className="primary-button" type="submit" disabled={busy}>{busy ? "Вхід…" : "Увійти"}</button>
             <button className="text-button" type="button" onClick={resetPassword} disabled={busy}>Забули пароль?</button>

@@ -1370,3 +1370,13 @@ input, select, textarea { min-width: 0; max-width: 100%; }
 .recovery-code-list { font-size: 1rem; line-height: 1.8; padding: 1rem; border: 1px solid var(--line, #d8d8d8); border-radius: 0.75rem; overflow-x: auto; }
 
 .export-debt-title { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+
+.auth-retry-actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
+
+.auth-password-field { display: grid; gap: 8px; }
+.auth-password-control { position: relative; }
+.auth-password-control input { padding-right: 50px; }
+.auth-password-control > button { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; background: transparent; color: var(--plum-950); cursor: pointer; }
+.auth-password-control > button:focus-visible { outline: 2px solid var(--plum-950); border-radius: 6px; }
+
+.auth-autofill-hint { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.45; }

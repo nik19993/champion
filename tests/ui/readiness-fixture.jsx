@@ -30,6 +30,7 @@ class Query {
   range(start, end) { this.start = start; this.end = end; return this; }
   single() { this.one = true; return this; }
   maybeSingle() { this.one = true; return this; }
+  abortSignal() { return this; }
   update(payload) { this.payload = payload; return this; }
   insert(payload) { this.payload = payload; this.inserted = true; return this; }
   then(resolve, reject) { return Promise.resolve().then(async () => {
