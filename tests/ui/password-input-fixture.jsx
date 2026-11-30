@@ -6,7 +6,7 @@ const subscribers = new Set();
 const params = new URL(location.href).searchParams;
 const qa = {
   mode: "success", updates: [], completions: 0, finished: false, release: null,
-  session: params.get("guard") === "invalid" ? null : { user: { id: "synthetic-coach" } },
+  session: params.get("guard") === "invalid" ? null : { user: { id: "synthetic-coach", email: "synthetic@example.test" } },
 };
 qa.client = {
   auth: {
@@ -38,4 +38,4 @@ qa.client = {
 };
 window.passwordInputQa = qa;
 const reset = params.get("flow") === "reset";
-createRoot(document.getElementById("root")).render(reset ? <PasswordResetPage /> : <PasswordChange client={qa.client} onComplete={() => { qa.finished = true; }} />);
+createRoot(document.getElementById("root")).render(reset ? <PasswordResetPage /> : <PasswordChange client={qa.client} email="synthetic@example.test" onComplete={() => { qa.finished = true; }} />);

@@ -58,8 +58,8 @@ export function LoginForm() {
     try {
       const { data, error } = await getSupabaseBrowserClient().auth.signInWithPassword({ email: normalizedEmail, password });
       if (error || !data.session) { setError(signInErrorMessage(error)); return; }
-      const passwordInput = form.elements.namedItem("password") as HTMLInputElement | null;
-      if (passwordInput) passwordInput.value = "";
+      // The Auth gate removes this form after success. Keep native values until
+      // removal so the browser password manager can offer to save/update them.
       try { window.localStorage.setItem("champion:shared-device", String(sharedDevice)); }
       catch { /* A saved preference is not a prerequisite for a valid sign-in. */ }
     } catch (error) {
@@ -126,7 +126,7 @@ export function LoginForm() {
             <div className="auth-password-field"><label htmlFor={passwordId}>Пароль</label><div className="auth-password-control"><input id={passwordId} name="password" type={passwordVisible ? "text" : "password"} autoComplete="current-password" disabled={busy} required /><button type="button" aria-label={passwordVisible ? "Приховати пароль" : "Показати пароль"} aria-pressed={passwordVisible} disabled={busy} onClick={() => setPasswordVisible(value => !value)}>{passwordVisible ? <EyeOff size={20} aria-hidden="true" /> : <Eye size={20} aria-hidden="true" />}</button></div></div>
             <label className="session-option"><input type="checkbox" checked={sharedDevice} onChange={(event) => setSharedDevice(event.target.checked)} /><span><b>Це спільний комп’ютер</b><small>{sharedDevice ? "Автоматичний вихід після 30 хвилин бездіяльності." : "На особистому пристрої вхід зберігатиметься до 8 годин бездіяльності."}</small></span></label>
             {error && <p className="form-message error" role="alert">{error}</p>}
-            {error === INVALID_CREDENTIALS_MESSAGE && <p className="auth-autofill-hint">Автозаповнення може містити старі дані. Введіть електронну адресу й чинний пароль вручну.</p>}
+            {error === INVALID_CREDENTIALS_MESSAGE && <p className="auth-autofill-hint">Автозаповнення може містити старий пароль. Якщо після першого входу ви створили власний пароль, введіть саме його: тимчасовий пароль адміністратора вже не діє.</p>}
             {message && <p className="form-message success" role="status">{message}</p>}
             <button className="primary-button" type="submit" disabled={busy}>{busy ? "Вхід…" : "Увійти"}</button>
             <button className="text-button" type="button" onClick={resetPassword} disabled={busy}>Забули пароль?</button>

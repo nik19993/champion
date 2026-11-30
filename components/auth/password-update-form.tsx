@@ -15,11 +15,12 @@ function passwordErrorMessage(error: unknown) {
   return "Не вдалося змінити пароль. Повторіть спробу або відкрийте свіже посилання відновлення.";
 }
 
-export function PasswordUpdateForm({ client, onComplete }: { client: SupabaseClient; onComplete: () => void }) {
+export function PasswordUpdateForm({ client, email = "", onComplete }: { client: SupabaseClient; email?: string; onComplete: () => void }) {
   const requestInFlight = useRef(false);
   const passwordUpdated = useRef(false);
   const [busy, setBusy] = useState(false);
   const [passwordSaved, setPasswordSaved] = useState(false);
+  const [passwordVisible, setPasswordVisible] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -50,7 +51,8 @@ export function PasswordUpdateForm({ client, onComplete }: { client: SupabaseCli
         if (updateError) { setError(passwordErrorMessage(updateError)); return; }
         passwordUpdated.current = true;
         setPasswordSaved(true);
-        form.reset();
+        // Preserve native values until the form is removed. Clearing them here
+        // can prevent password managers from saving the newly changed password.
       }
       const { error: profileError } = await client.rpc("complete_password_change");
       if (profileError) { setError(PROFILE_RETRY_MESSAGE); return; }
@@ -66,8 +68,10 @@ export function PasswordUpdateForm({ client, onComplete }: { client: SupabaseCli
 
   return (
     <form className="auth-form" onSubmit={submit}>
-      <label>Новий пароль<input name="password" type="password" minLength={12} autoComplete="new-password" disabled={busy || passwordSaved} required /></label>
-      <label>Повторіть пароль<input name="confirmation" type="password" minLength={12} autoComplete="new-password" disabled={busy || passwordSaved} required /></label>
+      {email && <label>Електронна адреса<input name="username" type="email" autoComplete="username" autoCapitalize="none" spellCheck={false} value={email} readOnly /></label>}
+      <label>Новий пароль<input name="password" type={passwordVisible ? "text" : "password"} minLength={12} autoComplete="new-password" autoCapitalize="none" spellCheck={false} disabled={busy || passwordSaved} required /></label>
+      <label>Повторіть пароль<input name="confirmation" type={passwordVisible ? "text" : "password"} minLength={12} autoComplete="new-password" autoCapitalize="none" spellCheck={false} disabled={busy || passwordSaved} required /></label>
+      <button className="text-button" type="button" aria-pressed={passwordVisible} onClick={() => setPasswordVisible(value => !value)}>{passwordVisible ? "Приховати паролі" : "Показати паролі"}</button>
       {error && <p className="form-message error" role="alert">{error}</p>}
       <button className="primary-button" type="submit" disabled={busy}>{busy ? "Збереження…" : passwordSaved ? "Завершити зміну пароля" : "Зберегти пароль"}</button>
     </form>

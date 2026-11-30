@@ -158,7 +158,7 @@ export function AuthGate() {
     return <MfaGate client={getSupabaseBrowserClient()} onVerified={handleMfaVerified} />;
   }
   if (state.profile.must_change_password && passwordChangedUserId !== state.profile.id) {
-    return <PasswordChange client={getSupabaseBrowserClient()} onComplete={() => setPasswordChangedUserId(state.profile.id)} />;
+    return <PasswordChange client={getSupabaseBrowserClient()} email={state.profile.email ?? state.session.user.email ?? ""} onComplete={() => setPasswordChangedUserId(state.profile.id)} />;
   }
   return <AppShell client={getSupabaseBrowserClient()} profile={state.profile} onMfaRequired={handleMfaRequired} />;
 }

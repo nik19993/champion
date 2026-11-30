@@ -52,7 +52,11 @@ try {
   const submit = () => page.locator("form").evaluate(form => form.requestSubmit());
   async function waitFinished(flow) {
     if (flow === "reset") await page.getByRole("heading", { name: "Пароль оновлено" }).waitFor();
-    else await page.waitForFunction(() => passwordInputQa.finished);
+    else {
+      await page.getByRole("heading", { name: "Власний пароль збережено", exact: true }).waitFor();
+      await page.getByRole("button", { name: "Перейти до застосунку", exact: true }).click();
+      await page.waitForFunction(() => passwordInputQa.finished);
+    }
   }
   for (const flow of ["first", "reset"]) {
     await fresh(flow); await silentFill(); await submit();

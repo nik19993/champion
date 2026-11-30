@@ -12,6 +12,7 @@ type RecoveryState = "checking" | "mfa" | "ready" | "invalid" | "complete";
 
 export default function PasswordResetPage() {
   const [recoveryState, setRecoveryState] = useState<RecoveryState>("checking");
+  const [email, setEmail] = useState("");
 
   useEffect(() => {
     if (!isSupabaseConfigured) {
@@ -26,7 +27,8 @@ export default function PasswordResetPage() {
     function applySession(session: Session | null) {
       if (!active) return;
       const ticket = ++version;
-      if (!session) { setRecoveryState("invalid"); return; }
+      if (!session) { setEmail(""); setRecoveryState("invalid"); return; }
+      setEmail(session.user.email ?? "");
       setRecoveryState("checking");
       // Keep Auth API calls outside the auth-state callback to avoid its lock.
       window.setTimeout(() => {
@@ -85,6 +87,7 @@ export default function PasswordResetPage() {
           <span aria-hidden="true">✦</span>
           <h1>Пароль оновлено</h1>
           <p>Надалі використовуйте новий пароль для входу до застосунку.</p>
+          <p>Якщо iPhone або браузер пропонує оновити збережений пароль, підтвердьте оновлення.</p>
           <Link className="primary-button auth-primary-link" href="/">Продовжити</Link>
         </section>
       </main>
@@ -103,7 +106,7 @@ export default function PasswordResetPage() {
           <h1 id="reset-title">Новий пароль</h1>
           <p>Введіть новий пароль після переходу за посиланням із листа.</p>
         </div>
-        <PasswordUpdateForm client={getSupabaseBrowserClient()} onComplete={() => setRecoveryState("complete")} />
+        <PasswordUpdateForm client={getSupabaseBrowserClient()} email={email} onComplete={() => setRecoveryState("complete")} />
         <Link className="text-link center" href="/">Повернутися до входу</Link>
       </section>
     </main>
