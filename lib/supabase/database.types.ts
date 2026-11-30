@@ -1065,6 +1065,7 @@ export type Database = {
           regulation_source: string | null
           regulation_verified_on: string | null
           season: string | null
+          team_number: number
           team_suffix: string | null
           updated_at: string
         }
@@ -1083,6 +1084,7 @@ export type Database = {
           regulation_source?: string | null
           regulation_verified_on?: string | null
           season?: string | null
+          team_number?: number
           team_suffix?: string | null
           updated_at?: string
         }
@@ -1101,6 +1103,7 @@ export type Database = {
           regulation_source?: string | null
           regulation_verified_on?: string | null
           season?: string | null
+          team_number?: number
           team_suffix?: string | null
           updated_at?: string
         }
@@ -3278,6 +3281,7 @@ export type Database = {
           regulation_source: string | null
           regulation_verified_on: string | null
           season: string | null
+          team_number: number
           team_suffix: string | null
           updated_at: string
         }
@@ -3290,6 +3294,7 @@ export type Database = {
       }
       create_location_group: {
         Args: {
+          p_team_number?: number
           p_category: string
           p_location_name?: string
           p_request_id: string
@@ -3311,6 +3316,7 @@ export type Database = {
           regulation_source: string | null
           regulation_verified_on: string | null
           season: string | null
+          team_number: number
           team_suffix: string | null
           updated_at: string
         }

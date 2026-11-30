@@ -27,7 +27,7 @@ test('location names preserve the agreed A/B/C age bands',()=>{
   for(const number of [0,-1,2.5,10000,NaN]) assert.equal(locationGroupCode(number,'A'),null);
   assert.equal(locationGroupCode(15,'preschool'),null);
   assert.equal(locationAgeRange(main),null);
-  for(const [category,min,max] of [['A',6,8],['B',9,12],['C',13,17]]) {
+  for(const [category,min,max] of [['A',6,8],['B',9,10],['C',11,13]]) {
     const group={...one,team_suffix:category};
     assert.deepEqual([locationAgeRange(group).min,locationAgeRange(group).max],[min,max]);
   }
@@ -49,7 +49,7 @@ test('location curricula include every task in the confirmed ranges in both prog
   for(let age=6;age<=18;age++) for(const phase of ['attack','defence']) for(const level of ['individual','group','team']) for(const context of ['play','standard']) {
     catalog.push({id:`${age}-${phase}-${level}-${context}`,is_active:true,audience:'field',age_from:age,age_to:age,phase,level,context});
   }
-  for(const [category,min,max] of [['Junior',7,7],['A',7,8],['B',9,12],['C',13,17]]) {
+  for(const [category,min,max] of [['Junior',7,7],['A',6,8],['B',9,10],['C',11,13]]) {
     const group={...one,team_suffix:category};
     const expected=catalog.filter(task=>task.age_from>=min&&task.age_from<=max).map(task=>task.id);
     for(const use of ['program','planning']) {
@@ -89,4 +89,17 @@ test('a season change leaves broad location categories outside cohort advancemen
   assert.equal(rows.length,1);
   assert.equal(rows[0].id,'main');
   assert.equal(rows[0].next,'U10');
+});
+
+
+test('numbered Junior teams keep the category and use compact display labels', async()=>{
+  const {groupCode}=await import('../lib/domain/seasons.ts');
+  assert.equal(locationGroupCode(5,'Junior',2),'Локація № 5 Junior 2');
+  assert.equal(locationGroupCode(21,'Junior',2),'Локація № 21 Junior 2');
+  for(const number of [0,100,2.5,NaN]) assert.equal(locationGroupCode(5,'Junior',number),null);
+  assert.equal(locationGroupCode(5,'A',2),null);
+  assert.equal(groupCode({code:locationGroupCode(5,'Junior',2)}),'Лок. №5 Junior 2');
+  assert.equal(groupCode({code:'Локація № 15 A'}),'Лок. №15 A');
+  assert.equal(groupCode({code:'U17A'}),'U17A');
+  assert.equal(taskForGroup({is_active:true,audience:'field',age_from:7,age_to:7},{...one,team_suffix:'Junior',team_number:2}),true);
 });

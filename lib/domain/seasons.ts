@@ -22,7 +22,8 @@ export function parseSeason(value: string | null | undefined): number | null {
 
 export function groupCode(group: SeasonGroup | SeasonGroup[] | null | undefined) {
   const item = Array.isArray(group) ? group[0] : group;
-  return item?.display_code ?? item?.code ?? "—";
+  const code = item?.display_code ?? item?.code ?? "—";
+  return code.replace(/^(?:Локація|Лок\.)\s*№\s*(\d+)\s+(.+)$/, "Лок. №$1 $2");
 }
 
 export function groupAge(group: SeasonGroup | SeasonGroup[] | null | undefined) {

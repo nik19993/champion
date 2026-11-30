@@ -4,6 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { Plus } from "lucide-react";
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { Modal, StatusMessage } from "@/components/common/workspace-ui";
+import { groupCode } from "@/lib/domain/seasons";
 import { AGE_GROUP_VALUES } from "@/lib/domain/age-groups";
 import { ageGroupCode, GROUP_SUFFIX_VALUES, groupCreationError, nextGroupSuffix } from "@/lib/domain/group-creation";
 import type { GroupSummary } from "@/lib/domain/types";
@@ -21,6 +22,7 @@ export function GroupCreation({ client, groups, onCreated, onMfaRequired, initia
   const [locationName, setLocationName] = useState("");
   const [venueId, setVenueId] = useState("");
   const [category, setCategory] = useState<LocationCategory>("A");
+  const [teamNumber, setTeamNumber] = useState(1);
   const [locationsReady, setLocationsReady] = useState(false);
   const [age, setAge] = useState(6);
   const [suffix, setSuffix] = useState(() => nextGroupSuffix(groups, 6));
@@ -31,7 +33,7 @@ export function GroupCreation({ client, groups, onCreated, onMfaRequired, initia
   const saving = useRef(false);
   const selectedLocation = locations.find((location) => location.id === locationId);
   const school = selectedLocation?.school_number ?? Number(schoolNumber);
-  const code = kind === "main" ? ageGroupCode(age, suffix) : locationGroupCode(school, category);
+  const code = kind === "main" ? ageGroupCode(age, suffix) : locationGroupCode(school, category, category === "Junior" ? teamNumber : 1);
   const duplicate = groups.some((group) => (group.display_code ?? group.code) === code || group.code === code);
 
   useEffect(() => {
@@ -87,6 +89,7 @@ export function GroupCreation({ client, groups, onCreated, onMfaRequired, initia
         p_request_id: pending.current.id,
         p_location_name: selectedLocation?.name ?? (locationName.trim() || null),
         p_venue_id: selectedLocation?.venue_id ?? (venueId || null),
+        p_team_number: category === "Junior" ? teamNumber : 1,
       }).abortSignal(AbortSignal.timeout(20000)).single();
       if (result.error) throw result.error;
       const createdId = (result.data as { id?: unknown } | null)?.id;
@@ -96,7 +99,7 @@ export function GroupCreation({ client, groups, onCreated, onMfaRequired, initia
       const created = summary.data as unknown as GroupSummary;
       if (!created?.id || !created.code) throw new Error("INVALID_RESPONSE");
       onCreated(created);
-      setSuccess(`Групу ${created.display_code ?? created.code} створено${created.season ? ` · сезон ${created.season}` : ""}. Її вже можна призначити тренеру.`);
+      setSuccess(`Групу ${groupCode(created)} створено${created.season ? ` · сезон ${created.season}` : ""}. Її вже можна призначити тренеру.`);
       setOpen(false);
       pending.current = null;
     } catch (caught) {
@@ -120,9 +123,10 @@ export function GroupCreation({ client, groups, onCreated, onMfaRequired, initia
           {locationId === "new" && <><label><span>Номер локації / школи</span><input type="number" min={1} max={9999} step={1} value={schoolNumber} onChange={(event) => setSchoolNumber(event.target.value)} required /></label><label><span>Назва локації</span><input value={locationName} maxLength={160} onChange={(event) => setLocationName(event.target.value)} placeholder="Наприклад, ЗОШ № 2" /></label></>}
           {!selectedLocation?.venue_id && <label><span>Місце тренувань</span><select value={venueId} disabled={busy} onChange={(event) => setVenueId(event.target.value)}><option value="">Спортивний зал цієї локації</option>{venues.map((venue) => <option key={venue.id} value={venue.id}>{venue.name}</option>)}</select></label>}
           <label><span>Категорія групи</span><select value={category} disabled={busy} onChange={(event) => setCategory(event.target.value as LocationCategory)}>{Object.entries(LOCATION_CATEGORIES).map(([value, item]) => <option key={value} value={value}>{item.label}</option>)}</select></label>
+          {category === "Junior" && <label><span>Номер групи Junior</span><input aria-label="Номер групи Junior" type="number" min={1} max={99} step={1} value={teamNumber} disabled={busy} onChange={(event) => setTeamNumber(Number(event.target.value))} required /></label>}
           <p className="muted">Місце тренування закріплюється за локацією. Тренер не вибирає його під час планування тренування.</p>
         </>}
-        <p className="group-creation-preview">Назва групи: <strong>{code ?? "Перевірте дані"}</strong></p>
+        <p className="group-creation-preview">Назва групи: <strong>{code ? groupCode({ code }) : "Перевірте дані"}</strong></p>
         <p className="muted">{kind === "main" && "Сезон і рік народження визначаються автоматично за поточним сезоном клубу. "}Групу можна створити без гравців та без призначеного тренера.</p>
         {duplicate && <StatusMessage kind="warning">Група {code} вже існує. Виберіть іншу літеру або категорію.</StatusMessage>}
         {error && <StatusMessage kind="error">{error}</StatusMessage>}

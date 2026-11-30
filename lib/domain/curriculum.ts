@@ -2,9 +2,9 @@ import type { EventItem, GroupSummary, MethodologyTask } from "./types";
 import { groupAge } from "./seasons.ts";
 const LOCATION_CURRICULUM_AGES = {
   Junior: { min: 7, max: 7 },
-  A: { min: 7, max: 8 },
-  B: { min: 9, max: 12 },
-  C: { min: 13, max: 17 },
+  A: { min: 6, max: 8 },
+  B: { min: 9, max: 10 },
+  C: { min: 11, max: 13 },
 } as const;
 
 // Curriculum access is independent of the age bands used for player membership.

@@ -577,8 +577,9 @@ test("administrator can export only debtors for one group or all groups", async 
   assert.match(source, /async function exportDebts/);
   assert.match(source, /scopePlayerIds/);
   assert.match(source, /Заборгованість гравців/);
-  assert.match(source, /Неоплачені місяці/);
-  assert.match(source, /ЧЕМПІОН_\$\{selectionFileLabel\}_заборгованість\.csv/);
+  assert.match(source, /monthlyDebtReport/);
+  assert.match(source, /Місяць заборгованості/);
+  assert.match(source, /ЧЕМПІОН_\$\{selectionFileLabel\}_заборгованість_\$\{debtMonth\}\.csv/);
   assert.match(source, /audit\("debts"/);
 });
 

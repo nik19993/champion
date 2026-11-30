@@ -31,6 +31,7 @@ export interface GroupSummary {
   code: string;
   age: number | null;
   team_suffix?: string | null;
+  team_number?: number;
   group_kind: GroupKind;
   competition_format?: string | null;
   regulation_source?: string | null;

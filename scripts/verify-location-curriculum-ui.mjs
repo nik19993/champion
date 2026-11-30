@@ -14,7 +14,7 @@ const directory = await mkdtemp(join(tmpdir(), "champion-curriculum-"));
 let browser;
 let checks = 0;
 const check = (actual, expected, message) => { assert.deepEqual(actual, expected, message); checks++; };
-const ranges = { Junior: [7, 7], A: [7, 8], B: [9, 12], C: [13, 17], U16: [16, 16], U17: [17, 17] };
+const ranges = { Junior: [7, 7], A: [6, 8], B: [9, 10], C: [11, 13], U16: [16, 16], U17: [17, 17] };
 try {
   const bundle = join(directory, "fixture.js");
   await build({ entryPoints: [join(root, "tests/ui/location-curriculum-fixture.jsx")], outfile: bundle, bundle: true, platform: "browser", format: "esm", jsx: "automatic", tsconfig: join(root, "tsconfig.json"), define: { "process.env.NODE_ENV": '"test"' }, alias: { "next/image": join(root, "tests/ui/image-stub.jsx") } });
@@ -34,7 +34,7 @@ try {
   });
   await page.goto("https://curriculum-check.test");
   const expectedTasks = async (scope, phase) => page.evaluate(({ min, max, phase }) => curriculumQa.tasks.filter(task => task.age_from >= min && task.age_to <= max && (!phase || task.phase === phase)), { min: ranges[scope][0], max: ranges[scope][1], phase });
-  const cases = [["Junior", 7], ["A", 7], ["A", 8], ...[9, 10, 11, 12].map(age => ["B", age]), ...[13, 14, 15, 16, 17].map(age => ["C", age])];
+  const cases = [["Junior", 7], ["A", 6], ["A", 7], ["A", 8], ...[9, 10].map(age => ["B", age]), ...[11, 12, 13].map(age => ["C", age])];
   let saved = 0;
   for (const [scope, age] of cases) {
     console.log(`Checking ${scope} U${age}`);
@@ -54,8 +54,8 @@ try {
     check(await page.evaluate(() => { const row = curriculumQa.db.events.at(-1); return { groupId: row.group_id, taskId: row.task_id }; }), { groupId: `group-${scope}`, taskId }, `${scope}: save carries the task ID and correct group`);
     await page.reload();
     await page.getByLabel("Команда").selectOption("__all_coach_groups__");
-    await page.locator(".calendar-event").filter({ hasText: `Локація № 16 ${scope}` }).last().click();
-    check(await page.getByRole("dialog").innerText().then(text=>text.includes(scope.startsWith("U")?`${scope}A`:`Локація № 16 ${scope}`)), true, `${scope}: correct group after reload`);
+    await page.locator(".calendar-event").filter({ hasText: `Лок. №16 ${scope}` }).last().click();
+    check(await page.getByRole("dialog").innerText().then(text=>text.includes(scope.startsWith("U")?`${scope}A`:`Лок. №16 ${scope}`)), true, `${scope}: correct group after reload`);
     check(await page.getByLabel("Навчальне завдання", { exact: true }).inputValue(), taskId, `${scope}: correct task after reload`);
     await page.getByRole("button", { name: "Закрити", exact: true }).click();
   }

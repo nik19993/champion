@@ -1368,3 +1368,5 @@ input, select, textarea { min-width: 0; max-width: 100%; }
 }
 
 .recovery-code-list { font-size: 1rem; line-height: 1.8; padding: 1rem; border: 1px solid var(--line, #d8d8d8); border-radius: 0.75rem; overflow-x: auto; }
+
+.export-debt-title { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }

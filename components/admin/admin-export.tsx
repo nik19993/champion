@@ -3,6 +3,8 @@
 import { OPERATIONAL_REPORT_SELECT, operationalReportRow } from "@/lib/domain/operational-report";
 import { operationalItemIsVisible } from "@/lib/domain/event-visibility";
 
+import { monthlyDebtReport } from "@/lib/domain/monthly-debts";
+import { loadMonthlyPayments } from "@/lib/supabase/monthly-debts";
 import { groupCode, groupLabel } from "@/lib/domain/seasons";
 import { groupedRoster, type GroupedRoster } from "@/lib/domain/group-memberships";
 import { firstRelation } from "@/lib/domain/operational-report";
@@ -91,6 +93,8 @@ export function AdminExport({ client, profile, groups }: Props) {
   const [loadedRoster, setLoadedRoster] = useState<LoadedRoster | null>(null);
   const [rosterRequest, setRosterRequest] = useState(0);
   const [playerId, setPlayerId] = useState("");
+  const [debtMonth, setDebtMonth] = useState(() => toMonthInput());
+  const [debtState, setDebtState] = useState<{ roster: LoadedRoster; month: string; report: ReturnType<typeof monthlyDebtReport> | null; error: string | null } | null>(null);
   const [starMonth, setStarMonth] = useState(() => toMonthInput());
   const [profilePeriod, setProfilePeriod] = useState<ProfileExportFilter["mode"]>("all");
   const [profileYear, setProfileYear] = useState(() => String(new Date().getFullYear()));
@@ -99,7 +103,6 @@ export function AdminExport({ client, profile, groups }: Props) {
   const [message, setMessage] = useState<{ kind: "success" | "error" | "warning"; text: string } | null>(null);
   const [busy, setBusy] = useState<ExportKind | null>(null);
   const allGroups = !scope.startsWith("group:");
-  const group = groups.find((item) => item.id === groupId);
   const selectionLabel = groupScopeOptions(groups).find((option) => option.value === scope)?.label ?? "Групи";
   const selectionFileLabel = selectionLabel.replaceAll("/", "_");
   const roster = loadedRoster?.groupId === scope && loadedRoster.sourceGroups === groups ? loadedRoster : null;
@@ -130,6 +133,25 @@ export function AdminExport({ client, profile, groups }: Props) {
     })();
     return () => { active = false; };
   }, [allGroups, client, groupId, groups, scopedGroups, scope, rosterRequest]);
+
+  const currentDebt = debtState?.roster === roster && debtState?.month === debtMonth ? debtState : null;
+  const debtReport = currentDebt?.report ?? null;
+  useEffect(() => {
+    if (!roster?.players || !/^\d{4}-(0[1-9]|1[0-2])$/.test(debtMonth)) return;
+    let active = true;
+    void (async () => {
+      try {
+        const payments = await loadMonthlyPayments(client, roster.players!.map(player => player.id), debtMonth);
+        if (allGroups && !roster.report) throw new Error("Не вдалося завантажити розподіл гравців за групами.");
+        const sections = roster.report?.groups ?? scopedGroups.map(group => ({ id: group.id, label: groupCode(group), players: roster.players! }));
+        const report = monthlyDebtReport(sections, payments);
+        if (active) setDebtState({ roster, month: debtMonth, report, error: null });
+      } catch (error) {
+        if (active) setDebtState({ roster, month: debtMonth, report: null, error: error instanceof Error ? error.message : "Не вдалося завантажити оплати." });
+      }
+    })();
+    return () => { active = false; };
+  }, [allGroups, client, debtMonth, roster, scopedGroups]);
 
   function retryRoster() {
     setLoadedRoster(null);
@@ -331,64 +353,39 @@ export function AdminExport({ client, profile, groups }: Props) {
   }
 
   async function exportDebts(format: "csv" | "pdf") {
+    if (!debtReport || busy === "debts") return;
     setBusy("debts");
     setMessage(null);
     try {
-      const now = new Date();
-      const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-01`;
-      const selection = "id, full_name, group_id, groups(code, display_code, cohort_birth_year, season)";
-      const ids = await scopePlayerIds();
-      let playerQuery = client.from("players").select(selection).eq("is_active", true).order("full_name");
-      if (ids) playerQuery = playerQuery.in("id", ids);
-      const playerResult = ids && !ids.length ? { data: [], error: null } : await playerQuery;
-      if (playerResult.error) throw new Error("Не вдалося завантажити гравців для звіту.");
-      const debtPlayers = (playerResult.data ?? []) as unknown as Array<{ id: string; full_name: string; groups: { code: string } }>;
-      const paymentResult = debtPlayers.length
-        ? await client.from("monthly_payments").select("player_id, month, status").in("player_id", debtPlayers.map((player) => player.id)).lte("month", currentMonth).order("month", { ascending: false })
-        : { data: [], error: null };
-      if (paymentResult.error) throw new Error("Не вдалося завантажити дані про заборгованість.");
-      const payments = paymentResult.data ?? [];
-      const rows = debtPlayers.flatMap((player) => {
-        const playerPayments = payments.filter((payment) => payment.player_id === player.id);
-        const unpaidMonths = new Set(playerPayments.filter((payment) => payment.status === "unpaid").map((payment) => payment.month));
-        const currentPayment = playerPayments.find((payment) => payment.month === currentMonth);
-        if (!currentPayment || currentPayment.status === "unpaid") unpaidMonths.add(currentMonth);
-        const months = [...unpaidMonths].sort().reverse();
-        if (!months.length) return [];
-        return [{
-          "Група": groupCode(player.groups),
-          "Гравець": player.full_name,
-          "Неоплачені місяці": months.map((month) => formatMonth(month.slice(0, 7))).join("; "),
-          "Кількість неоплачених місяців": months.length,
-          "Поточний місяць": months.includes(currentMonth) ? "Не сплачено" : "Сплачено",
-          "Борг за минулі місяці": months.some((month) => month < currentMonth) ? "Так" : "Ні",
-        }];
-      });
+      const rows = debtReport.groups.flatMap(group => group.players.map(player => ({
+        "Група": group.label,
+        "Гравець": player.full_name,
+        "Місяць": formatMonth(debtMonth),
+        "Оплата": "Не сплачено",
+      })));
       if (format === "csv") {
-        downloadText(`ЧЕМПІОН_${selectionFileLabel}_заборгованість.csv`, toCsv(rows), "text/csv;charset=utf-8");
+        downloadText(`ЧЕМПІОН_${selectionFileLabel}_заборгованість_${debtMonth}.csv`, toCsv(rows), "text/csv;charset=utf-8");
       } else {
-        const pdf = await createTableReportPdf({
-          title: "Заборгованість гравців",
-          subtitle: `${selectionLabel} · станом на ${formatMonth(currentMonth.slice(0, 7))}`,
-          headers: ["Група", "Гравець", "Неоплачені місяці", "К-сть", "Поточний місяць", "Минулий борг"],
-          rows: rows.map(Object.values),
-          columnWeights: [0.8, 1.7, 2.4, 0.8, 1.2, 1.1],
-          emptyMessage: debtPlayers.length ? "Заборгованостей немає" : "Дані не внесено",
+        const pdf = await createGroupedRosterReportPdf({
+          title: "Заборгованість за групами",
+          subtitle: `${selectionLabel} · ${formatMonth(debtMonth)}`,
+          totalPlayers: debtReport.totalPlayers,
+          totalLabel: "Не сплатили",
+          summaryTitle: "Заборгованість за групами",
+          countColumnLabel: "Не сплатили",
+          groupsHeading: "Боржники за групами",
+          emptyMessage: "Заборгованостей за вибраний місяць немає.",
+          headers: ["№", "Гравець", "Місяць", "Оплата"],
+          groups: debtReport.groups.map(group => ({ label: group.label, rows: group.players.map((player, index) => [index + 1, player.full_name, formatMonth(debtMonth), "Не сплачено"]) })),
+          columnWeights: [0.4, 3, 1.5, 1.2],
         });
-        downloadBlob(`ЧЕМПІОН_${selectionFileLabel}_заборгованість.pdf`, pdf);
+        downloadBlob(`ЧЕМПІОН_${selectionFileLabel}_заборгованість_${debtMonth}.pdf`, pdf);
       }
-      await audit("debts", { format, players: rows.length, through_month: currentMonth });
-      setMessage({
-        kind: "success",
-        text: format === "pdf"
-          ? (rows.length ? "PDF зі заборгованостями завантажено." : debtPlayers.length ? "PDF завантажено: заборгованостей немає." : "PDF завантажено з повідомленням «Дані не внесено».")
-          : rows.length ? "CSV зі заборгованостями завантажено." : "CSV сформовано без записів.",
-      });
+      await audit("debts", { format, players: debtReport.totalPlayers, month: `${debtMonth}-01`, grouped: true });
+      setMessage({ kind: "success", text: rows.length ? "Звіт про заборгованість за групами завантажено." : "Заборгованостей за вибраний місяць немає." });
     } catch (error) {
       setMessage({ kind: "error", text: error instanceof Error ? error.message : "Звіт про заборгованість не сформовано." });
-    } finally {
-      setBusy(null);
-    }
+    } finally { setBusy(null); }
   }
 
   async function exportMonthlyStars() {
@@ -527,7 +524,7 @@ export function AdminExport({ client, profile, groups }: Props) {
     }
   }
 
-  const cards: Array<{ kind: ExportKind; title: string; description: string; details?: React.ReactNode; actions: React.ReactNode }> = [
+  const cards: Array<{ kind: ExportKind; title: string; badge?: React.ReactNode; description: string; details?: React.ReactNode; actions: React.ReactNode }> = [
     {
       kind: "group",
       title: allGroups ? "Список усіх груп" : "Список команди",
@@ -539,7 +536,7 @@ export function AdminExport({ client, profile, groups }: Props) {
     { kind: "tests", title: "Тестування фізичної підготовленості", description: "Первинні результати вибраних груп без автоматичного рейтингу.", actions: <><button onClick={() => void exportDataset("tests", "pdf")} disabled={busy === "tests"}><Download />Завантажити PDF</button><button onClick={() => void exportDataset("tests", "csv")} disabled={busy === "tests"}><Download />CSV</button></> },
     { kind: "activity", title: "Складові ігрової діяльності", description: "Структуровані результати вибраних груп без загальної оцінки 50/50.", actions: <><button onClick={() => void exportDataset("activity", "pdf")} disabled={busy === "activity"}><Download />Завантажити PDF</button><button onClick={() => void exportDataset("activity", "csv")} disabled={busy === "activity"}><Download />CSV</button></> },
     { kind: "monthly-star", title: "Нагороди «Зірка місяця»", description: "Один PDF: дві вертикальні нагороди A5 для переможців групи поруч на одному горизонтальному аркуші A4. Фото автоматично береться з профілю гравця.", actions: <><label className="export-month-field"><span>Місяць нагородження</span><input type="month" value={starMonth} onChange={(event) => setStarMonth(event.target.value)} /></label><button onClick={() => void exportMonthlyStars()} disabled={!starMonth || busy === "monthly-star"}><Download />Завантажити PDF A4</button></> },
-    { kind: "debts", title: "Заборгованість гравців", description: "Лише гравці вибраних груп із несплатою за поточний або минулі місяці.", actions: <><button onClick={() => void exportDebts("pdf")} disabled={busy === "debts"}><Download />Завантажити PDF</button><button onClick={() => void exportDebts("csv")} disabled={busy === "debts"}><Download />CSV</button></> },
+    { kind: "debts", title: "Заборгованість гравців", badge: <Pill tone="warning">{debtReport ? `Не сплатили: ${debtReport.totalPlayers}` : "Не сплатили: —"}</Pill>, description: "За вибраний місяць, окремо за кожною групою.", details: currentDebt?.error ? <div><p role="alert">{currentDebt.error}</p><button type="button" className="secondary-action small" onClick={retryRoster}>Повторити</button></div> : !debtReport ? <p role="status">Завантажуємо відомості про оплату…</p> : undefined, actions: <><label className="export-month-field"><span>Місяць оплати</span><input aria-label="Місяць заборгованості" type="month" value={debtMonth} onChange={event => setDebtMonth(event.target.value)} required /></label><button onClick={() => void exportDebts("pdf")} disabled={!debtReport || busy === "debts"}><Download />Завантажити PDF</button><button onClick={() => void exportDebts("csv")} disabled={!debtReport || busy === "debts"}><Download />CSV</button></> },
     { kind: "uniform", title: "Запити на форму", description: "Позиції, розміри, номери та стан підготовки у вибраних групах.", actions: <button onClick={() => void exportUniform()}><Download />CSV</button> },
     { kind: "operations", title: "План і загальний звіт", description: "Операційні ситуації вибраних груп за останні 30 днів.", actions: <button onClick={() => void exportOperations()}><Download />CSV</button> },
     { kind: "backup", title: "Адміністративна резервна копія", description: "Зашифрована копія даних застосунку. Файли та облікові записи зберігаються окремо.", actions: <button onClick={() => void backup()} disabled={busy !== null}><FileJson />Зашифрований JSON</button> },
@@ -549,6 +546,6 @@ export function AdminExport({ client, profile, groups }: Props) {
     <WorkspaceHeader eyebrow="Друк і файли" title="Експорт" description="Файли містять дату формування, вибрані групи та назву клубу" actions={groups.length ? <GroupScopeSelect groups={groups} value={scope} onChange={selectGroup} /> : undefined} />
     {message && <StatusMessage kind={message.kind}>{message.text}</StatusMessage>}
     <section className="export-player-select"><label><span>Гравець для профілю</span><select value={playerId} onChange={(event) => setPlayerId(event.target.value)}><option value="">Оберіть гравця</option>{players.map((player) => <option value={player.id} key={player.id}>{player.full_name}{allGroups ? ` · ${playerGroupCode(player)}` : ""}</option>)}</select></label><Pill tone="plum">{selectionLabel}</Pill></section>
-    {groups.length ? <div className="export-grid">{cards.map((card) => <article key={card.kind}><div><h2>{card.title}</h2><p>{card.description}</p></div>{card.details}<div className="export-actions">{card.actions}</div>{busy === card.kind && <small>Формування…</small>}</article>)}</div> : <EmptyState title="Групи не налаштовано" />}
+    {groups.length ? <div className="export-grid">{cards.map((card) => <article key={card.kind}><div><h2 className={card.badge ? "export-debt-title" : undefined}>{card.title}{card.badge}</h2><p>{card.description}</p></div>{card.details}<div className="export-actions">{card.actions}</div>{busy === card.kind && <small>Формування…</small>}</article>)}</div> : <EmptyState title="Групи не налаштовано" />}
   </div>;
 }

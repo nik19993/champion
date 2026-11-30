@@ -1,9 +1,10 @@
+import { groupCode } from "./seasons.ts";
 import type { GroupSummary } from "./types.ts";
 
 export const LOCATION_CATEGORIES = {
   A: { min: 6, max: 8, label: "А · 6–8 років" },
-  B: { min: 9, max: 12, label: "B · 9–12 років" },
-  C: { min: 13, max: 17, label: "C · 13–17 років" },
+  B: { min: 9, max: 10, label: "B · 9–10 років" },
+  C: { min: 11, max: 13, label: "C · 11–13 років" },
   Junior: { min: null, max: null, label: "Junior" },
 } as const;
 export type LocationCategory = keyof typeof LOCATION_CATEGORIES;
@@ -15,7 +16,7 @@ export interface ClubLocation {
   venue_id: string | null;
 }
 
-export const GROUP_SUMMARY_SELECT = "id, code, age, team_suffix, group_kind, competition_format, regulation_source, regulation_verified_on, season, cohort_birth_year, display_age, display_code, location_id, location:club_locations(id, school_number, name, venue_id)";
+export const GROUP_SUMMARY_SELECT = "id, code, age, team_suffix, group_kind, competition_format, regulation_source, regulation_verified_on, season, cohort_birth_year, display_age, display_code, team_number, location_id, location:club_locations(id, school_number, name, venue_id)";
 
 export function orderLocationGroups<T extends Pick<GroupSummary, "group_kind" | "code">>(groups: readonly T[]): T[] {
   const locations = groups.filter((group) => group.group_kind === "location")
@@ -35,9 +36,9 @@ export function locationCategoryLabel(group: { team_suffix?: string | null }) {
   return LOCATION_CATEGORIES[group.team_suffix as LocationCategory]?.label ?? "Група локації";
 }
 
-export function locationGroupCode(schoolNumber: number, category: string) {
-  if (!Number.isInteger(schoolNumber) || schoolNumber < 1 || schoolNumber > 9999 || !Object.hasOwn(LOCATION_CATEGORIES, category)) return null;
-  return `Локація № ${schoolNumber} ${category}`;
+export function locationGroupCode(schoolNumber: number, category: string, teamNumber = 1) {
+  if (!Number.isInteger(schoolNumber) || schoolNumber < 1 || schoolNumber > 9999 || !Object.hasOwn(LOCATION_CATEGORIES, category) || !Number.isInteger(teamNumber) || teamNumber < 1 || teamNumber > 99 || (category !== "Junior" && teamNumber !== 1)) return null;
+  return `Локація № ${schoolNumber} ${category}${teamNumber > 1 ? ` ${teamNumber}` : ""}`;
 }
 
 export function fixedTrainingVenue(group: { group_kind?: string; location?: ClubLocation | null } | null | undefined, eventType: string) {
@@ -61,7 +62,7 @@ export function groupScopeOptions(groups: GroupSummary[]) {
     { value: ALL_GROUPS_SCOPE, label: "Увесь клуб" },
     { value: "main", label: "Основні групи" },
     { value: "locations", label: "Усі групи локацій" },
-    ...[...locations.values()].sort((a, b) => a.school_number - b.school_number).map((location) => ({ value: `location:${location.id}`, label: `Локація № ${location.school_number} · ${location.name}` })),
-    ...groups.map((group) => ({ value: `group:${group.id}`, label: group.display_code ?? group.code })),
+    ...[...locations.values()].sort((a, b) => a.school_number - b.school_number).map((location) => ({ value: `location:${location.id}`, label: `Лок. №${location.school_number} · ${location.name}` })),
+    ...groups.map((group) => ({ value: `group:${group.id}`, label: groupCode(group) })),
   ];
 }

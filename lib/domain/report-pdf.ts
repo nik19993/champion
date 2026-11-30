@@ -20,6 +20,11 @@ interface PreparedRow {
 }
 
 interface GroupedRosterReportPdfOptions extends Pick<TableReportPdfOptions, "title" | "subtitle" | "headers" | "columnWeights"> {
+  totalLabel?: string;
+  summaryTitle?: string;
+  countColumnLabel?: string;
+  groupsHeading?: string;
+  emptyMessage?: string;
   totalPlayers: number;
   summaryNote?: string;
   groups: { label: string; rows: ReportCell[][] }[];
@@ -405,7 +410,7 @@ export async function createGroupedRosterReportPdf(options: GroupedRosterReportP
   const measure = reportMeasureContext();
   const reportWidth = REPORT_CANVAS_WIDTH - PAGE_MARGIN * 2;
   const right = REPORT_CANVAS_WIDTH - PAGE_MARGIN;
-  const summaryHeaders = ["Група", "Гравців"];
+  const summaryHeaders = ["Група", options.countColumnLabel ?? "Гравців"];
   const summaryWidths = normalizedColumnWidths(summaryHeaders, [5, 1]);
   const summaryRows = prepareRows(measure, options.groups.map((group) => [group.label, group.rows.length]), summaryWidths, SUMMARY_BODY);
   const rosterWidths = normalizedColumnWidths(options.headers, options.columnWeights);
@@ -430,16 +435,16 @@ export async function createGroupedRosterReportPdf(options: GroupedRosterReportP
     context.fillRect(PAGE_MARGIN, top, reportWidth, 80);
     context.fillStyle = "#f7c928";
     context.fillRect(PAGE_MARGIN, top, 7, 80);
-    rosterText(context, `Усього гравців: ${options.totalPlayers}`, PAGE_MARGIN + 24, top + 20, "800 34px", "#4a1556");
+    rosterText(context, `${options.totalLabel ?? "Усього гравців"}: ${options.totalPlayers}`, PAGE_MARGIN + 24, top + 20, "800 34px", "#4a1556");
     rosterText(context, `Груп у звіті: ${options.groups.length}`, right - 24, top + 28, "700 25px", "#4a1556", "right");
   });
 
   if (!summaryRows.length) {
-    add(54, (context, top) => rosterText(context, "Групи не налаштовано", PAGE_MARGIN, top, "700 28px"));
+    add(54, (context, top) => rosterText(context, options.emptyMessage ?? "Групи не налаштовано", PAGE_MARGIN, top, "700 28px"));
   } else {
     let start = 0;
     while (start < summaryRows.length) {
-      const title = start ? "Кількість гравців у кожній групі · продовження" : "Кількість гравців у кожній групі";
+      const title = `${options.summaryTitle ?? "Кількість гравців у кожній групі"}${start ? " · продовження" : ""}`;
       add(46, (context, top) => rosterText(context, title, PAGE_MARGIN, top, "700 28px"));
       add(48, (context, top) => drawTableHeader(context, summaryHeaders, summaryWidths, top, 48));
       const { end, height } = fittingRows(summaryRows, start, TABLE_BOTTOM - noteHeight - y);
@@ -473,7 +478,7 @@ export async function createGroupedRosterReportPdf(options: GroupedRosterReportP
       else y += gap;
 
       if (firstGroup) {
-        add(headingHeight, (context, top) => rosterText(context, "Списки за групами", PAGE_MARGIN, top, "700 28px"));
+        add(headingHeight, (context, top) => rosterText(context, options.groupsHeading ?? "Списки за групами", PAGE_MARGIN, top, "700 28px"));
         firstGroup = false;
       }
       add(bandHeight, (context, top) => {
