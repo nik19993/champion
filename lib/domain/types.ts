@@ -56,7 +56,7 @@ export interface Venue {
 
 export interface Player {
   id: string;
-  group_id: string;
+  group_id: string | null;
   full_name: string;
   first_name?: string | null;
   last_name?: string | null;

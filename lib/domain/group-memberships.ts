@@ -1,4 +1,4 @@
-interface PrimaryPlayer { id: string; group_id: string; }
+interface PrimaryPlayer { id: string; group_id: string | null; }
 export interface ExtraMembership { player_id: string; group_id: string; active_from: string; active_to: string | null; }
 
 function rosterMemberIds(players: PrimaryPlayer[], memberships: ExtraMembership[], day: string) {
@@ -8,7 +8,7 @@ function rosterMemberIds(players: PrimaryPlayer[], memberships: ExtraMembership[
     if (!pairs.has(groupId)) pairs.set(groupId, new Set());
     pairs.get(groupId)!.add(playerId);
   }
-  for (const player of players) add(player.group_id, player.id);
+  for (const player of players) if (player.group_id) add(player.group_id, player.id);
   for (const member of memberships) if (active.has(member.player_id) && member.active_from <= day && (!member.active_to || day < member.active_to)) add(member.group_id, member.player_id);
   return pairs;
 }
@@ -53,7 +53,10 @@ export function groupedRoster<T extends PrimaryPlayer & { full_name: string }>(
 
 export function membershipError(error: unknown) {
   const code = error && typeof error === "object" && "code" in error ? String(error.code) : "";
+  const message = error && typeof error === "object" && "message" in error ? String(error.message) : "";
+  if (message.includes("GOALKEEPER_GROUP_REQUIRED")) return "Оберіть чинну воротарську групу.";
+  if (message.includes("ACTIVE_PLAYER_REQUIRED")) return "Склад гравця вже змінився. Оновіть дані.";
   if (code === "40001") return "Склад уже змінився. Оновіть профіль і повторіть дію.";
-  if (code === "42501") return "Потрібен доступ адміністратора з двоетапним підтвердженням.";
+  if (code === "42501") return "Немає права змінювати цей воротарський склад. Оновіть групи або зверніться до адміністратора.";
   return "Участь у воротарській групі не збережено. Оновіть дані та повторіть спробу.";
 }

@@ -10,7 +10,7 @@ export function monthlyDebtReport(groups: DebtGroup[], payments: MonthlyPayment[
   const included = new Set<string>();
   const groupIds = new Set(groups.map(group => group.id));
   const sections = [...groups].sort((a, b) => a.label.localeCompare(b.label, "uk", { numeric: true })).map(group => ({ ...group, players: group.players.filter(player => {
-    if (paid.has(player.id) || included.has(player.id) || (groupIds.has(player.group_id) && player.group_id !== group.id)) return false;
+    if (paid.has(player.id) || included.has(player.id) || ((player.group_id != null && groupIds.has(player.group_id)) && player.group_id !== group.id)) return false;
     included.add(player.id);
     return true;
   }).sort((a, b) => a.full_name.localeCompare(b.full_name, "uk", { numeric: true }) || a.id.localeCompare(b.id)) }));

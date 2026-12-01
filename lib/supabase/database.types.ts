@@ -2575,7 +2575,7 @@ export type Database = {
           external_key: string | null
           first_name: string | null
           full_name: string
-          group_id: string
+          group_id: string | null
           id: string
           is_active: boolean
           last_name: string | null
@@ -2600,7 +2600,7 @@ export type Database = {
           external_key?: string | null
           first_name?: string | null
           full_name: string
-          group_id: string
+          group_id?: string | null
           id?: string
           is_active?: boolean
           last_name?: string | null
@@ -2624,7 +2624,7 @@ export type Database = {
           external_key?: string | null
           first_name?: string | null
           full_name?: string
-          group_id?: string
+          group_id?: string | null
           id?: string
           is_active?: boolean
           last_name?: string | null
@@ -3486,6 +3486,13 @@ export type Database = {
         Args: { p_admin_id: string; p_coach_id: string; p_reason?: string }
         Returns: Json
       }
+      goalkeeper_group_options: {
+        Args: { p_player_id: string }
+        Returns: {
+          code: string
+          group_id: string
+        }[]
+      }
       group_player_ids: {
         Args: { p_group_id: string; p_on_date?: string }
         Returns: {
@@ -3586,6 +3593,14 @@ export type Database = {
           p_records: Json
         }
         Returns: string
+      }
+      save_goalkeeper_membership: {
+        Args: {
+          p_expected_group_id: string
+          p_group_id: string
+          p_player_id: string
+        }
+        Returns: Json
       }
       save_monthly_star_awards: {
         Args: {

@@ -2,7 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { UniformRequest } from '../domain/types';
 
 export interface UniformOrder extends Omit<UniformRequest, 'players'> {
-  players?: { id: string; full_name: string; group_id: string; groups?: { id: string; code: string; display_code?: string | null } | null } | null;
+  players?: { id: string; full_name: string; group_id: string | null; groups?: { id: string; code: string; display_code?: string | null } | null } | null;
   requester?: { full_name: string } | null;
 }
 

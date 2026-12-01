@@ -1466,3 +1466,6 @@ input, select, textarea { min-width: 0; max-width: 100%; }
   .uniform-summary-table th, .uniform-summary-table td { padding: 10px 8px; }
   .uniform-coach-page > .section-title-row { flex-wrap: wrap; gap: 10px; }
 }
+
+.membership-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+@media (max-width: 650px) { .membership-actions > button { width: 100%; } }

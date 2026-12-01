@@ -311,8 +311,8 @@ export function AdminExport({ client, profile, groups }: Props) {
     setMessage(null);
     try {
       let query = kind === "tests"
-        ? client.from("physical_test_results").select("measured_on, metric_name, field_name, value, unit, players!inner(full_name, birth_date, birth_year, group_id, groups!inner(code, display_code, cohort_birth_year, season))")
-        : client.from("game_activity_results").select("period, metric_name, value, players!inner(full_name, birth_date, birth_year, group_id, groups!inner(code, display_code, cohort_birth_year, season))");
+        ? client.from("physical_test_results").select("measured_on, metric_name, field_name, value, unit, players!inner(full_name, birth_date, birth_year, group_id, groups(code, display_code, cohort_birth_year, season))")
+        : client.from("game_activity_results").select("period, metric_name, value, players!inner(full_name, birth_date, birth_year, group_id, groups(code, display_code, cohort_birth_year, season))");
       const ids = await scopePlayerIds();
       if (ids?.length) query = query.in("player_id", ids);
       const result = ids && !ids.length ? { data: [], error: null } : await query;
