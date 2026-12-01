@@ -53,9 +53,9 @@ try{
   await page.getByRole('button',{name:'Додати групу',exact:true}).click();
   await page.getByText('Локація',{exact:true}).locator('..').locator('select').selectOption(`school-${school}`);
   await page.getByText('Категорія групи',{exact:true}).locator('..').locator('select').selectOption('Junior');
-  await page.getByLabel('Номер групи Junior',{exact:true}).fill('2');
+  await page.getByLabel('Номер групи Kids',{exact:true}).fill('2');
   await page.getByRole('button',{name:'Створити групу',exact:true}).click();await page.getByRole('dialog').waitFor({state:'hidden'});
-  check(await page.evaluate(()=>locationDebtsQa.created?.display_code),`Лок. №${school} Junior 2`,'numbered Junior created through the real form');
+  check(await page.evaluate(()=>locationDebtsQa.created?.display_code),`Лок. №${school} Kids 2`,'numbered Junior created through the real form');
   check(await page.evaluate(()=>locationDebtsQa.calls.filter(c=>c.rpc==='create_location_group').at(-1)?.args.p_team_number),2,'form sends team number to the server');
  }
  check(errors,[],'no browser errors');console.log(`PASS: ${checks} monthly debt export, counts and numbered Junior form checks.`);

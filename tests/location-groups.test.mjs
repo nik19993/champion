@@ -37,7 +37,7 @@ test('Junior uses U7 curriculum without inventing a player age band',()=>{
   const junior={...other, id:'junior', team_suffix:'Junior', code:locationGroupCode(15,'Junior')};
   assert.equal(junior.code,'Локація № 15 Junior');
   assert.equal(locationAgeRange(junior),null);
-  assert.equal(locationCategoryLabel(junior),'Junior');
+  assert.equal(locationCategoryLabel(junior),'Kids');
   assert.equal(fixedTrainingVenue(junior,'training'),'hall15');
   assert.deepEqual(groupsInScope([...groups,junior],'location:school15').map(g=>g.id),['other','junior']);
   assert.deepEqual(locationCurriculumRange(junior),{min:7,max:7});
@@ -98,7 +98,7 @@ test('numbered Junior teams keep the category and use compact display labels', a
   assert.equal(locationGroupCode(21,'Junior',2),'Локація № 21 Junior 2');
   for(const number of [0,100,2.5,NaN]) assert.equal(locationGroupCode(5,'Junior',number),null);
   assert.equal(locationGroupCode(5,'A',2),null);
-  assert.equal(groupCode({code:locationGroupCode(5,'Junior',2)}),'Лок. №5 Junior 2');
+  assert.equal(groupCode({code:locationGroupCode(5,'Junior',2)}),'Лок. №5 Kids 2');
   assert.equal(groupCode({code:'Локація № 15 A'}),'Лок. №15 A');
   assert.equal(groupCode({code:'U17A'}),'U17A');
   assert.equal(taskForGroup({is_active:true,audience:'field',age_from:7,age_to:7},{...one,team_suffix:'Junior',team_number:2}),true);

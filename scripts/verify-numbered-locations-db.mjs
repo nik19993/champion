@@ -21,10 +21,12 @@ try{
  await owner();
  await db.exec('begin;'+await fs.readFile(new URL('supabase/migrations/20261130182834_location_age_bands_and_numbered_junior.sql',root),'utf8')+'commit;');
  check(await scalar('select display_code as value from groups where id=$1',[old.id]),'Лок. №5 Junior');
+ await db.exec('begin;'+await fs.readFile(new URL('supabase/migrations/20261201184835_location_kids_display_names.sql',root),'utf8')+'commit;');
+ check(await scalar('select display_code as value from groups where id=$1',[old.id]),'Лок. №5 Kids');
  await identity(admin,'aal2');
  const request=await scalar('select gen_random_uuid() as value');
  const second=(await db.query("select * from create_location_group(5,'Junior',$1,null,null,2)",[request])).rows[0];
- check(second.code,'Локація № 5 Junior 2');check(second.display_code,'Лок. №5 Junior 2');check(second.team_number,2);
+ check(second.code,'Локація № 5 Junior 2');check(second.display_code,'Лок. №5 Kids 2');check(second.team_number,2);
  check(second.location_id,old.location_id);
  const replay=(await db.query("select * from create_location_group(5,'Junior',$1,null,null,2)",[request])).rows[0];check(replay.id,second.id);
  await assert.rejects(db.query("select * from create_location_group(5,'Junior',$1,null,null,3)",[request]),error=>error.code==='22023');checks++;

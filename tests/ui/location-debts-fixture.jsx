@@ -5,7 +5,7 @@ import {AdminExport} from "../../components/admin/admin-export";
 import {GroupCreation} from "../../components/admin/group-creation";
 import {kyivDateKey} from "../../lib/domain/format";
 const month=kyivDateKey(new Date()).slice(0,7);
-const group=(school,category,id)=>({id,code:`Локація № ${school} ${category}`,display_code:`Лок. №${school} ${category}`,group_kind:'location',team_suffix:category,team_number:1,age:null,location_id:`school-${school}`,location:{id:`school-${school}`,school_number:school,name:`ЗОШ №${school}`,venue_id:`venue-${school}`}});
+const group=(school,category,id)=>({id,code:`Локація № ${school} ${category}`,display_code:`Лок. №${school} ${category==='Junior'?'Kids':category}`,group_kind:'location',team_suffix:category,team_number:1,age:null,location_id:`school-${school}`,location:{id:`school-${school}`,school_number:school,name:`ЗОШ №${school}`,venue_id:`venue-${school}`}});
 const groups=[group(2,'A','school2'),group(5,'Junior','junior5'),group(15,'B','school15'),group(21,'Junior','junior21'),{id:'keeper',code:'Воротарі A',group_kind:'goalkeeper',age:null}];
 const player=(id,full_name,group)=>({id,full_name,group_id:group.id,groups:group,is_active:true,birth_year:2018});
 const players=[player('a','Ярема Данило',groups[0]),player('b','Коваль Артем',groups[0]),player('c','Андрух Марко',groups[2])];
@@ -35,7 +35,7 @@ class Query{
 }
 const client={from:table=>new Query(table),auth:{refreshSession:async()=>({error:null}),mfa:{getAuthenticatorAssuranceLevel:async()=>({data:{currentLevel:'aal2'},error:null})}},rpc(name,args){
  if(name==='group_player_ids')return Promise.resolve({data:players.filter(p=>p.group_id===args.p_group_id||(args.p_group_id==='keeper'&&p.id==='a')).map(p=>({player_id:p.id,primary_group_code:p.groups.code})),error:null});
- if(name==='create_location_group')return{abortSignal(){return this;},async single(){qa.calls.push({rpc:name,args});const created={...group(args.p_school_number,args.p_category,args.p_request_id),team_number:args.p_team_number,code:`Локація № ${args.p_school_number} ${args.p_category} ${args.p_team_number}`,display_code:`Лок. №${args.p_school_number} ${args.p_category} ${args.p_team_number}`};db.groups.push(created);return{data:created,error:null};}};
+ if(name==='create_location_group')return{abortSignal(){return this;},async single(){qa.calls.push({rpc:name,args});const created={...group(args.p_school_number,args.p_category,args.p_request_id),team_number:args.p_team_number,code:`Локація № ${args.p_school_number} ${args.p_category} ${args.p_team_number}`,display_code:`Лок. №${args.p_school_number} ${args.p_category==='Junior'?'Kids':args.p_category} ${args.p_team_number}`};db.groups.push(created);return{data:created,error:null};}};
  throw Error('Unexpected synthetic RPC '+name);
 }};
 function App(){const[view,setView]=useState('export');return <><button type="button" onClick={()=>setView('groups')}>Тест: створення груп</button>{view==='export'?<AdminExport client={client} profile={{id:'admin',full_name:'Тестовий адміністратор',role:'admin'}} groups={groups}/>:<GroupCreation client={client} groups={groups} initialKind="location" onCreated={created=>{qa.created=created;}}/>}</>;}

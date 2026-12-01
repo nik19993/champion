@@ -5,7 +5,7 @@ export const LOCATION_CATEGORIES = {
   A: { min: 6, max: 8, label: "А · 6–8 років" },
   B: { min: 9, max: 10, label: "B · 9–10 років" },
   C: { min: 11, max: 13, label: "C · 11–13 років" },
-  Junior: { min: null, max: null, label: "Junior" },
+  Junior: { min: null, max: null, label: "Kids" },
 } as const;
 export type LocationCategory = keyof typeof LOCATION_CATEGORIES;
 
