@@ -59,6 +59,10 @@ qa.emit = (event, session) => { qa.current = session; for (const callback of qa.
 qa.login = id => qa.emit("SIGNED_IN", { user: { id } });
 qa.client = {
   from: table => new Query(table),
+  rpc(name, args) {
+    if (name !== "manage_uniform_order") throw new Error("Unexpected RPC");
+    return new Query("uniform_requests").eq("id", args.p_order_id).update({ status: args.p_status, admin_note: args.p_note }).single();
+  },
   auth: {
     getSession: async () => {
       const session = qa.current;

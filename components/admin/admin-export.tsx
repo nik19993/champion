@@ -18,7 +18,9 @@ import { EmptyState, Pill, StatusMessage, WorkspaceHeader } from "@/components/c
 import { encryptBackup } from "@/lib/domain/backup";
 import { groupPlayerIds, loadActiveRosterMemberships, loadActiveRosterPlayers, loadGroupPlayers } from "@/lib/supabase/group-roster";
 import { collectApplicationBackup, APPLICATION_BACKUP_TABLES } from "@/lib/domain/application-backup";
-import { downloadBlob, downloadText, formatDate, formatMonth, kyivDateKey, toCsv, toMonthInput } from "@/lib/domain/format";
+import { downloadBlob, downloadText, formatDate, formatMonth, kyivDateKey, toCsv, toMonthInput, UNIFORM_STATUS_LABELS } from "@/lib/domain/format";
+import { loadUniformOrders } from "@/lib/supabase/uniform";
+import { uniformItemName, uniformTotals } from "@/lib/domain/uniform";
 import { createMonthlyStarAwardPdf } from "@/lib/domain/monthly-star-award-pdf";
 import { createGroupedRosterReportPdf, createTableReportPdf } from "@/lib/domain/report-pdf";
 import type { GroupSummary, Player, Profile } from "@/lib/domain/types";
@@ -471,15 +473,13 @@ export function AdminExport({ client, profile, groups }: Props) {
   async function exportUniform() {
     setBusy("uniform"); setMessage(null);
     try {
-    let query = client.from("uniform_requests").select("status, number, surname_print, admin_note, players!inner(full_name, group_id, groups!inner(id, code, display_code, cohort_birth_year, season)), uniform_request_items(size, quantity, uniform_catalog_items(name))");
     const ids = await scopePlayerIds();
-    if (ids) query = query.in("player_id", ids);
-    const result = ids && !ids.length ? { data: [], error: null } : await query;
-    if (result.error) { setMessage({ kind: "error", text: "Не вдалося сформувати звіт про форму." }); setBusy(null); return; }
-    const rows = (result.data ?? []).flatMap((request) => {
-      const player = request.players as unknown as { full_name: string; groups: { code: string } };
-      const items = request.uniform_request_items as unknown as Array<{ size: string; quantity: number; uniform_catalog_items: { name: string } }>;
-      return items.map((item) => ({ "Гравець": player.full_name, "Команда": groupCode(player.groups), "Прізвище": request.surname_print ?? "", "Номер": request.number ?? "", "Позиція": item.uniform_catalog_items.name, "Розмір": item.size, "Кількість": item.quantity, "Стан": request.status }));
+    const orders = await loadUniformOrders(client, ids ?? undefined);
+    const rows = orders.flatMap((request) => {
+      return (request.uniform_request_items ?? []).map((item) => {
+        const total = uniformTotals([item]);
+        return { "Заявка": request.id, "Гравець": request.players?.full_name ?? "", "Команда": request.players?.groups ? groupCode(request.players.groups) : "", "Тренер": request.requester?.full_name ?? "", "Позиція": uniformItemName(item), "Колір": item.color ?? "", "Розмір": item.size, "Кількість": item.quantity, "Ціна за 1 шт., грн": item.unit_price ?? "Уточнюється", "Нанести номер": item.print_number ?? "", "Нанести прізвище": item.surname_print ?? "", "Номер за 1 шт., грн": item.print_number == null ? "" : item.number_print_price ?? "Уточнюється", "Прізвище за 1 шт., грн": item.surname_print ? item.surname_print_price ?? 0 : "", "Сума позиції, грн": total.unknown ? `${total.total} + уточнення` : total.total, "Стан": UNIFORM_STATUS_LABELS[request.status], "Коментар адміністратора": request.admin_note ?? "" };
+      });
     });
     downloadText(`ЧЕМПІОН_${selectionFileLabel}_форма.csv`, toCsv(rows), "text/csv;charset=utf-8");
     await audit("uniform", { format: "csv" });

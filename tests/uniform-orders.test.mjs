@@ -1,0 +1,49 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { draftUniformItems, hasIssuedUniform, orderDraftLines, procurementSummary, uniformTotals, validateUniformDraft } from '../lib/domain/uniform.ts';
+import { loadUniformOrders } from '../lib/supabase/uniform.ts';
+
+const catalog = [{ id:'shirt', name:'Ігрова футболка', is_active:true, sizes:['S','M'], colors:['Жовтий','Чорний'], unit_price:740, supports_number:true, supports_surname:true, surname_print_price:100, number_print_price:null }];
+const line = { catalog_item_id:'shirt', item_name:'Ігрова футболка', color:'Жовтий', size:'S', quantity:2, unit_price:740, print_number:1, number_print_price:null, surname_print:'Тестовий', surname_print_price:100 };
+test('uniform totals distinguish unknown printing from an explicitly included number', () => {
+  assert.deepEqual(uniformTotals([line]), { equipment:1480, printing:200, total:1680, unknown:true });
+  assert.deepEqual(uniformTotals([{...line,number_print_price:0}]), { equipment:1480, printing:200, total:1680, unknown:false });
+  assert.deepEqual(uniformTotals([{...line,unit_price:0.29,number_print_price:0.1,surname_print:null,quantity:3}]), {equipment:0.87,printing:0.3,total:1.17,unknown:false});
+});
+test('procurement includes only submitted orders and groups by colour and size', () => {
+  const orders=['requested','not_ordered','preparing','issued'].map(status=>({status,uniform_request_items:[line]}));
+  orders.push({status:'requested',uniform_request_items:[{...line,quantity:1},{...line,color:'Чорний',size:'M',quantity:3}]});
+  assert.deepEqual(procurementSummary(orders).map(row=>[row.color,row.size,row.quantity,row.equipment]),[['Жовтий','S',3,2220],['Чорний','M',3,2220]]);
+  assert.deepEqual(procurementSummary(orders,'other'),[]);
+  orders[0].uniform_request_items.push({...line,catalog_item_id:'bag',item_name:'Рюкзак',unit_price:1000});
+  assert.equal(procurementSummary(orders,'shirt').reduce((sum,row)=>sum+row.quantity,0),6);
+});
+test('submitted orders require size and colour, while incomplete drafts can be preserved', () => {
+  const draft = {key:'one',catalogId:'shirt',quantity:'1',color:'',size:'',number:'',surname:'',addSurname:false};
+  assert.ok(validateUniformDraft([],catalog,true));
+  assert.equal(validateUniformDraft([draft],catalog,false),null);
+  assert.ok(validateUniformDraft([draft],catalog,true));
+  for (const quantity of ['0','100','1.5','-1','abc']) assert.ok(validateUniformDraft([{...draft,quantity}],catalog,false));
+  for (const number of ['100','-1','1.5']) assert.ok(validateUniformDraft([{...draft,number}],catalog,false));
+  assert.equal(validateUniformDraft([{...draft,color:'Жовтий',size:'S',number:'0'}],catalog,true),null);
+});
+test('line round trip retains multiple variants and a retired snapshot', () => {
+  const saved=[{...line,id:'one'},{...line,id:'two',color:'Чорний',size:'M'}];
+  const drafts=orderDraftLines(saved);
+  assert.equal(drafts.length,2);assert.equal(drafts[0].number,'1');assert.equal(drafts[1].itemId,'two');
+  assert.deepEqual(draftUniformItems(drafts,[{...catalog[0],is_active:false,unit_price:999}],saved),saved);
+  assert.equal(draftUniformItems(drafts,catalog)[1].color,'Чорний');
+});
+test('issued status supports both old object and new history arrays', () => {
+  assert.equal(hasIssuedUniform({status:'issued'}),true);
+  assert.equal(hasIssuedUniform([{status:'requested'},{status:'issued'}]),true);
+  for (const value of [null,undefined,[],{status:'requested'}]) assert.equal(hasIssuedUniform(value),false);
+});
+test('order loader paginates without quietly truncating or returning partial data', async () => {
+  let calls=0;
+  const client={from(){return {select(){return this;},order(){return this;},in(){return this;},async range(start){calls++;return start===0?{data:Array.from({length:200},(_,id)=>({id})),error:null}:{data:[{id:200}],error:null};}};}};
+  assert.equal((await loadUniformOrders(client)).length,201);assert.equal(calls,2);
+  assert.deepEqual(await loadUniformOrders(client,[]),[]);assert.equal(calls,2);
+  client.from=()=>({select(){return this;},order(){return this;},range(start){return Promise.resolve(start===0?{data:Array(200).fill({id:1})}:{data:null,error:new Error('denied')});}});
+  await assert.rejects(loadUniformOrders(client),/denied/);
+});

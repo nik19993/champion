@@ -297,6 +297,15 @@ export interface UniformCatalogItem {
   sizes: string[];
   sort_order?: number;
   is_active: boolean;
+  sku?: string | null;
+  unit_price?: number | null;
+  colors?: string[];
+  image_key?: string | null;
+  supports_number?: boolean;
+  supports_surname?: boolean;
+  number_print_price?: number | null;
+  surname_print_price?: number;
+  updated_at?: string;
 }
 
 export interface UniformRequest {
@@ -308,6 +317,9 @@ export interface UniformRequest {
   admin_note?: string | null;
   players?: Player | null;
   uniform_request_items?: UniformRequestItem[];
+  created_at?: string;
+  updated_at?: string;
+  issued_at?: string | null;
 }
 
 export interface UniformRequestItem {
@@ -316,6 +328,13 @@ export interface UniformRequestItem {
   catalog_item_id: string;
   size: string;
   quantity: number;
+  item_name?: string;
+  color?: string;
+  unit_price?: number | null;
+  print_number?: number | null;
+  surname_print?: string | null;
+  number_print_price?: number | null;
+  surname_print_price?: number;
   uniform_catalog_items?: UniformCatalogItem | null;
 }
 

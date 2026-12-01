@@ -23,9 +23,9 @@ export const OPERATIONAL_STATUS_LABELS: Record<OperationalStatus, string> = {
 };
 
 export const UNIFORM_STATUS_LABELS: Record<UniformStatus, string> = {
-  not_ordered: "Не замовлено",
-  requested: "Запитано",
-  preparing: "Готується",
+  not_ordered: "Чернетка",
+  requested: "До замовлення",
+  preparing: "Замовлено / готується",
   issued: "Видано",
 };
 

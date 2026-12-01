@@ -182,7 +182,7 @@ test("phone workflows preserve drafts and expose clear synchronization and save 
   assert.match(feedback, /Автоматично зберігаємо чернетку/);
   assert.match(plan, /draftKey\(profile\.id, `event:/);
   assert.match(coachPlayers, /draftKey\(profile\.id, `coach-note:/);
-  assert.match(coachPlayers, /draftKey\(profile\.id, `uniform-request:/);
+  assert.match(await readFile(new URL("../components/coach/coach-uniform.tsx", import.meta.url), "utf8"), /draftKey\(profile\.id, `uniform-order-v2:/);
   for (const source of [coachInventory, adminInventory, adminUniform]) {
     assert.match(source, /writeDraft/);
     assert.match(source, /UndoLastChange/);
@@ -206,7 +206,7 @@ test("player history is titled achievements and existing venues are editable", a
   assert.match(management, /UndoLastChange/);
 });
 
-test("player uniform status accepts the one-to-one relation returned by PostgREST", async () => {
+test("player uniform status accepts legacy relations and multiple orders in history", async () => {
   const [schema, coachPlayers, adminGroups] = await Promise.all([
     readFile(workingModulesSchemaUrl, "utf8"),
     readFile(coachPlayersUrl, "utf8"),
@@ -215,7 +215,7 @@ test("player uniform status accepts the one-to-one relation returned by PostgRES
   assert.match(schema, /player_id uuid not null unique references public\.players\(id\)/i);
   for (const source of [coachPlayers, adminGroups]) {
     assert.match(source, /uniform_requests\?: Relation<\{ id: string; status: UniformStatus \}>/);
-    assert.match(source, /relationOne\(player\.uniform_requests\)\?\.status === "issued"/);
+    assert.match(source, /hasIssuedUniform\(player\.uniform_requests\)/);
     assert.doesNotMatch(source, /uniform_requests\?\.some/);
   }
 });
@@ -388,7 +388,7 @@ test("players expose only the two payment states and uniform workflow", async ()
   assert.match(source, /"paid" \| "unpaid"/);
   assert.match(source, />Оплачено</);
   assert.match(source, />Не оплачено</);
-  assert.match(source, /Форма гравців/);
+  assert.match(source, /CoachUniform/);
   assert.doesNotMatch(source, /дані не внесено.{0,30}оплат/is);
 });
 
@@ -607,20 +607,22 @@ test("coach signs in with login and password while MFA remains administrator-onl
   assert.match(login, /Двоетапне підтвердження застосовується тільки до адміністратора/);
 });
 
-test("uniform workflow locks coach edits and supports an administrative item filter", async () => {
-  const [coach, admin, sql] = await Promise.all([
-    readFile(coachPlayersUrl, "utf8"),
+test("uniform workflow uses checked orders and separates procurement from fulfillment", async () => {
+  const [coach, admin, sql, domain] = await Promise.all([
+    readFile(new URL("../components/coach/coach-uniform.tsx", import.meta.url), "utf8"),
     readFile(adminUniformUrl, "utf8"),
-    readModulesMigration(),
+    readFile(new URL("../supabase/migrations/20261201202016_uniform_order_catalog_and_fulfillment.sql", import.meta.url), "utf8"),
+    readFile(new URL("../lib/domain/uniform.ts", import.meta.url), "utf8"),
   ]);
-  assert.match(coach, /status === "preparing" \|\| request\?\.status === "issued"/);
-  assert.match(coach, /rpc\("save_uniform_request"/);
+  assert.match(coach, /order\?\.status === 'preparing'/);
+  assert.match(coach, /rpc\('save_uniform_order'/);
   assert.match(admin, /Позиція форми/);
   assert.match(admin, /Нова позиція/);
-  assert.match(admin, /from\("uniform_catalog_items"\)[\s\S]{0,80}\.insert/);
-  assert.match(admin, /row\.status === "requested" \|\| row\.status === "preparing"/);
-  assert.match(sql, /old\.status in \('preparing', 'issued'\)/i);
-  assert.match(sql, /create or replace function public\.save_uniform_request/i);
+  assert.match(admin, /rpc\("manage_uniform_order"/);
+  assert.match(domain, /order\.status !== 'requested'/);
+  assert.match(sql, /revoke insert,update,delete on public\.uniform_requests/);
+  assert.match(sql, /UNIFORM_FORM_UPDATED/);
+  assert.match(sql, /UNIFORM_PRINT_PRICE_REQUIRED/);
 });
 
 test("private files remain pending until server-side validation", async () => {

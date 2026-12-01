@@ -1,0 +1,66 @@
+// Actual React forms with synthetic, persisted browser adapters. No real accounts/network.
+// Usage: node scripts/verify-uniform-orders-ui.mjs ESBUILD_MODULE PLAYWRIGHT_MODULE CHROMIUM_PATH
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import {join,resolve} from 'node:path';
+import {tmpdir} from 'node:os';
+import {fileURLToPath,pathToFileURL} from 'node:url';
+const root=fileURLToPath(new URL('../',import.meta.url));
+const {build}=await import(pathToFileURL(resolve(process.argv[2])).href);
+const {chromium}=await import(pathToFileURL(resolve(process.argv[3])).href);
+const temp=await fs.mkdtemp(join(tmpdir(),'champion-uniform-ui-'));
+let browser,checks=0;
+const check=(actual,expected,message)=>{assert.deepEqual(actual,expected,message);checks++;};
+try{
+ await build({entryPoints:[join(root,'tests/ui/uniform-orders-fixture.jsx')],outfile:join(temp,'fixture.js'),bundle:true,format:'iife',platform:'browser',jsx:'automatic',tsconfig:join(root,'tsconfig.json'),define:{'process.env.NODE_ENV':'"test"'}});
+ const js=await fs.readFile(join(temp,'fixture.js')),css=await fs.readFile(join(root,'app/globals.css')),photo=await fs.readFile(join(root,'public/equipment/champion-catalog-2026.webp'));
+ browser=await chromium.launch({executablePath:resolve(process.argv[4]),headless:true,args:['--no-sandbox','--disable-dev-shm-usage']});
+ const page=await browser.newPage({viewport:{width:1280,height:900}}),errors=[];
+ page.on('pageerror',e=>errors.push(e.message));
+ await page.route('**/*',route=>{const url=new URL(route.request().url());assert.equal(url.origin,'https://uniform-check.test');if(url.pathname==='/fixture.js')return route.fulfill({body:js,contentType:'application/javascript'});if(url.pathname==='/style.css')return route.fulfill({body:css,contentType:'text/css'});if(url.pathname.startsWith('/equipment/'))return route.fulfill({body:photo,contentType:'image/webp'});return route.fulfill({body:'<!doctype html><html lang="uk"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/style.css"><style>.uniform-qa{max-width:1160px;margin:20px auto;padding:16px}.uniform-qa>nav{display:flex;gap:10px;margin-bottom:20px}</style><div id="root"></div><script src="/fixture.js"></script></html>',contentType:'text/html'});});
+ await page.goto('https://uniform-check.test');await page.getByRole('heading',{name:'Замовлення форми',exact:true}).waitFor();
+ check(await page.locator('.uniform-product-card').count(),8,'eight real catalogue products');
+ await page.getByRole('button',{name:'Надіслати заявку',exact:true}).click();await page.getByRole('alert').filter({hasText:'Оберіть хоча б одну'}).waitFor();
+ check(await page.evaluate(()=>window.uniformQa.calls.length),0,'empty order never submitted');
+ const shirt=page.locator('.uniform-product-card').filter({has:page.getByRole('heading',{name:'Ігрова футболка',exact:true})});
+ await shirt.getByRole('checkbox',{name:'Обрати',exact:true}).check();
+ await page.getByRole('button',{name:'Надіслати заявку',exact:true}).click();await page.getByRole('alert').filter({hasText:'оберіть колір і розмір'}).waitFor();checks++;
+ await shirt.getByRole('radio',{name:'Жовтий',exact:true}).click();await shirt.getByLabel('Ігрова футболка: розмір 1',{exact:true}).selectOption('S');
+ await shirt.getByLabel('Ігрова футболка: кількість 1',{exact:true}).fill('2');await shirt.getByLabel('Ігрова футболка: номер 1',{exact:true}).fill('1');
+ await shirt.getByRole('checkbox',{name:/Прізвище/}).check();
+ await shirt.getByRole('button',{name:'Ще колір або розмір',exact:true}).click();
+ await shirt.getByRole('radiogroup',{name:'Ігрова футболка: колір 2',exact:true}).getByRole('radio',{name:'Чорний',exact:true}).click();
+ await shirt.getByLabel('Ігрова футболка: розмір 2',{exact:true}).selectOption('M');await shirt.getByLabel('Ігрова футболка: номер 2',{exact:true}).fill('9');
+ const bag=page.locator('.uniform-product-card').filter({has:page.getByRole('heading',{name:'Рюкзак',exact:true})});await bag.getByRole('checkbox',{name:'Обрати',exact:true}).check();
+ check(await bag.getByRole('combobox').count(),0,'single-size backpack requires no artificial size choice');
+ await page.getByRole('button',{name:'Зберегти чернетку',exact:true}).click();await page.getByText('Чернетку збережено. Вона не потрапляє до закупівлі.',{exact:true}).waitFor();
+ check(await page.evaluate(()=>window.uniformQa.db.uniform_requests[0].status),'not_ordered');
+ await page.reload();await shirt.getByLabel('Ігрова футболка: номер 1',{exact:true}).waitFor();check(await shirt.getByLabel('Ігрова футболка: номер 1',{exact:true}).inputValue(),'1','saved draft reopens after refresh');
+ for(const mode of ['null','wrong','error']){
+  await page.evaluate(mode=>window.uniformQa.mode=mode,mode);await page.getByRole('button',{name:'Надіслати заявку',exact:true}).click();await page.getByRole('alert').filter({hasText:'Збереження не підтверджено'}).waitFor();
+  check(await shirt.getByLabel('Ігрова футболка: кількість 1',{exact:true}).inputValue(),'2',`${mode}: failed request retains data`);
+ }
+ await page.evaluate(()=>window.uniformQa.mode=null);await page.getByRole('button',{name:'Надіслати заявку',exact:true}).click();await page.getByText(/Заявку надіслано адміністратору/).waitFor();
+ check(await page.evaluate(()=>window.uniformQa.db.uniform_requests.length),1,'retry does not duplicate order');
+ const order=await page.evaluate(()=>window.uniformQa.db.uniform_requests[0]);check(order.uniform_request_items.length,3);check(order.uniform_request_items[0].surname_print,'Тестовий');
+ await page.getByRole('button',{name:'Тест: адміністратор',exact:true}).click();await page.getByRole('heading',{name:'Що потрібно замовити',exact:true}).waitFor();
+ check(await page.locator('.uniform-summary-table tbody tr').count(),3);check(await page.locator('.uniform-fulfillment-card').getByText('Нанести №1',{exact:true}).count(),1);check(await page.getByText(/Тренер: Тестовий Тренер/).count(),1);
+ const card=page.locator('.uniform-fulfillment-card');await card.getByLabel('Коментар',{exact:true}).fill('Погодити нанесення');await card.getByRole('button',{name:'Зберегти',exact:true}).click();await card.locator('.save-state-label.saved').waitFor();checks++;
+ await card.getByLabel('Стан замовлення',{exact:true}).selectOption('preparing');await card.getByRole('button',{name:'Зберегти',exact:true}).click();await card.getByRole('alert').filter({hasText:'Вкажіть ціну нанесення номера'}).waitFor();
+ check(await page.evaluate(()=>window.uniformQa.db.uniform_requests[0].status),'requested','unquoted numbers block preparation');
+ await card.getByLabel('Ціна номера 1: Жовтий S',{exact:true}).fill('0');await card.getByLabel('Ціна номера 9: Чорний M',{exact:true}).fill('0');await card.getByRole('button',{name:'Зберегти',exact:true}).click();await page.getByRole('heading',{name:'Нових заявок на форму немає',exact:true}).waitFor();
+ check(await page.locator('.uniform-summary-table').count(),0,'prepared order removed from procurement');
+ await page.getByRole('tab',{name:/Підготовка й видача/}).click();await card.getByLabel('Стан замовлення',{exact:true}).waitFor();
+ for(const width of [320,390,768,1280]){await page.setViewportSize({width,height:900});check(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,`${width}: admin has no page overflow`);}
+ await page.screenshot({path:'/tmp/champion-uniform-admin-qa.png',fullPage:true});
+ await card.getByLabel('Стан замовлення',{exact:true}).selectOption('issued');await card.getByRole('button',{name:'Зберегти',exact:true}).click();await page.getByText('Видачу збережено в архіві.',{exact:true}).waitFor();
+ await page.getByRole('tab',{name:/Архів видач/}).click();await card.getByText('Нанести №1',{exact:true}).waitFor();checks++;
+ await page.getByRole('button',{name:'Тест: тренер',exact:true}).click();await page.getByText('Раніше видане екіпірування (1)',{exact:true}).waitFor();
+ check(await page.locator('.uniform-product-card.selected').count(),0,'issued order allows a new order');
+ for(const width of [320,390,768,1280]){await page.setViewportSize({width,height:900});check(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,`${width}: coach has no page overflow`);}
+ await page.setViewportSize({width:390,height:844});await page.screenshot({path:'/tmp/champion-uniform-coach-qa.png',fullPage:true});
+ await bag.getByRole('checkbox',{name:'Обрати',exact:true}).check();await page.getByRole('button',{name:'Надіслати заявку',exact:true}).click();await page.getByText(/Заявку надіслано адміністратору/).waitFor();
+ check(await page.evaluate(()=>window.uniformQa.db.uniform_requests.length),2,'repeat equipment order keeps issue history');
+ check(errors,[],'no uncaught browser errors');
+ console.log(`PASS: ${checks} trainer/admin persistence, validation, procurement, pricing, retry and responsive browser checks.`);
+}finally{if(browser)await browser.close();await fs.rm(temp,{recursive:true,force:true});}
