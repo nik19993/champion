@@ -2956,6 +2956,7 @@ export type Database = {
           colors: string[]
           created_at: string
           created_by: string | null
+          deleted_at: string | null
           id: string
           image_key: string | null
           is_active: boolean
@@ -2976,6 +2977,7 @@ export type Database = {
           colors?: string[]
           created_at?: string
           created_by?: string | null
+          deleted_at?: string | null
           id?: string
           image_key?: string | null
           is_active?: boolean
@@ -2995,6 +2997,7 @@ export type Database = {
           colors?: string[]
           created_at?: string
           created_by?: string | null
+          deleted_at?: string | null
           id?: string
           image_key?: string | null
           is_active?: boolean
@@ -3470,6 +3473,10 @@ export type Database = {
             }
           }
       delete_empty_group: { Args: { p_group_id: string }; Returns: Json }
+      delete_uniform_catalog_item: {
+        Args: { p_expected_updated_at: string; p_item_id: string }
+        Returns: Json
+      }
       empty_group_deletion_status: {
         Args: { p_group_id: string }
         Returns: Json

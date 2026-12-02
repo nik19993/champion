@@ -2,7 +2,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Plus, Shirt } from "lucide-react";
+import { Plus, Shirt, Trash2 } from "lucide-react";
 import { EmptyState, LoadingState, Modal, Pill, SearchField, StatusMessage, Tabs, WorkspaceHeader } from "@/components/common/workspace-ui";
 import { SaveStateLabel, UndoLastChange, type SaveState } from "@/components/common/save-feedback";
 import { UniformItemDetails, UniformProductImage } from "@/components/common/uniform-product";
@@ -10,7 +10,7 @@ import { groupCode } from "@/lib/domain/seasons";
 import { formatDate, UNIFORM_STATUS_LABELS } from "@/lib/domain/format";
 import { money, procurementSummary, uniformError, uniformItemName, UNIFORM_IMAGE_KEYS, UNIFORM_SIZES } from "@/lib/domain/uniform";
 import { clearDraft, draftKey, readDraft, writeDraft } from "@/lib/offline/drafts";
-import { loadUniformOrders, reloadUniformOrder, UNIFORM_CATALOG_SELECT, type UniformOrder } from "@/lib/supabase/uniform";
+import { deleteUniformCatalogItem, uniformCatalogRemovalError, loadUniformOrders, reloadUniformOrder, UNIFORM_CATALOG_SELECT, type UniformOrder } from "@/lib/supabase/uniform";
 import type { GroupSummary, Profile, UniformCatalogItem, UniformStatus } from "@/lib/domain/types";
 
 type View = "requested" | "preparing" | "not_ordered" | "issued";
@@ -32,9 +32,11 @@ export function AdminUniform({ client, profile, groups }: { client: SupabaseClie
   const load = useCallback(async () => {
     setError(null);
     try {
-      const [rows, result] = await Promise.all([loadUniformOrders(client), client.from("uniform_catalog_items").select(UNIFORM_CATALOG_SELECT).order("sort_order").order("name")]);
+      const [rows, result] = await Promise.all([loadUniformOrders(client), client.from("uniform_catalog_items").select(UNIFORM_CATALOG_SELECT).is("deleted_at", null).order("sort_order").order("name")]);
       if (result.error) throw result.error;
-      setOrders(rows); setCatalog((result.data ?? []) as UniformCatalogItem[]);
+      const nextCatalog = (result.data ?? []) as UniformCatalogItem[];
+      setOrders(rows); setCatalog(nextCatalog);
+      setCatalogItemId(current => current === "all" || nextCatalog.some(item => item.id === current) ? current : "all");
     } catch { setError("Не вдалося завантажити замовлення та каталог. Оновіть дані."); }
     finally { setLoading(false); }
   }, [client]);
@@ -59,7 +61,7 @@ export function AdminUniform({ client, profile, groups }: { client: SupabaseClie
     <section className="filter-bar uniform-filters">
       <SearchField value={search} onChange={setSearch} placeholder="Гравець або тренер" />
       <label><span>Команда</span><select value={groupId} onChange={event => setGroupId(event.target.value)}><option value="all">Усі команди</option>{groups.map(group => <option key={group.id} value={group.id}>{groupCode(group)}</option>)}</select></label>
-      <label><span>Позиція форми</span><select value={catalogItemId} onChange={event => setCatalogItemId(event.target.value)}><option value="all">Усі позиції</option>{catalog.map(item => <option key={item.id} value={item.id}>{item.name}{item.is_active ? "" : " · приховано"}</option>)}</select></label>
+      <label><span>Позиція форми</span><select aria-label="Позиція форми" value={catalogItemId} onChange={event => setCatalogItemId(event.target.value)}><option value="all">Усі позиції</option>{catalog.map(item => <option key={item.id} value={item.id}>{item.name}{item.is_active ? "" : " · приховано"}</option>)}</select></label>
     </section>
     {error && <StatusMessage kind="error">{error}</StatusMessage>}{notice && <StatusMessage kind="success">{notice}</StatusMessage>}
     {loading ? <LoadingState /> : <>
@@ -67,7 +69,11 @@ export function AdminUniform({ client, profile, groups }: { client: SupabaseClie
       {view === "not_ordered" && <StatusMessage kind="warning">Це незавершені чернетки тренерів. Вони не входять до закупівлі.</StatusMessage>}
       {filtered.length ? <div className="uniform-fulfillment-list">{filtered.map(order => <AdminOrderCard key={order.id} client={client} profile={profile} order={order} onSaved={changed} />)}</div> : <EmptyState title={view === "requested" ? "Нових заявок на форму немає" : "У цьому списку замовлень немає"} />}
     </>}
-    <details className="panel-section uniform-catalog-settings"><summary>Каталог і ціни екіпірування</summary><p className="field-help">Ціни зберігаються в заявці під час її надсилання. Зміна каталогу застосовується до нових або повторно надісланих заявок.</p><UniformCatalogManager client={client} catalog={catalog} onChanged={load} /></details>
+    <details className="panel-section uniform-catalog-settings"><summary>Каталог і ціни екіпірування</summary><p className="field-help">Ціни зберігаються в заявці під час її надсилання. Зміна каталогу застосовується до нових або повторно надісланих заявок.</p><UniformCatalogManager client={client} catalog={catalog} onChanged={load} onRemoved={item => {
+      setCatalog(previous => previous.filter(row => row.id !== item.id));
+      setCatalogItemId(current => current === item.id ? "all" : current);
+      setNotice(`Позицію «${item.name}» видалено з каталогу.`);
+    }} /></details>
   </div>;
 }
 
@@ -143,8 +149,11 @@ function AdminOrderCard({ client, profile, order, onSaved }: { client: SupabaseC
 
 const imageNames: Record<string, string> = { "match-shirt": "Ігрова футболка", shorts: "Шорти", socks: "Гетри", "cotton-shirt": "Футболка ХБ", windbreaker: "Вітрівка", "training-suit": "Тренувальний костюм", "travel-suit": "Вихідний костюм", backpack: "Рюкзак" };
 
-function UniformCatalogManager({ client, catalog, onChanged }: { client: SupabaseClient; catalog: UniformCatalogItem[]; onChanged: () => Promise<void> }) {
+function UniformCatalogManager({ client, catalog, onChanged, onRemoved }: { client: SupabaseClient; catalog: UniformCatalogItem[]; onChanged: () => Promise<void>; onRemoved: (item: UniformCatalogItem) => void }) {
   const [editing, setEditing] = useState<UniformCatalogItem | "new" | null>(null);
+  const [removing, setRemoving] = useState<UniformCatalogItem | null>(null);
+  const [removeError, setRemoveError] = useState<string | null>(null);
+  const removeInFlight = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   async function toggle(item: UniformCatalogItem) {
@@ -156,7 +165,34 @@ function UniformCatalogManager({ client, catalog, onChanged }: { client: Supabas
     } catch { setError("Не вдалося змінити видимість позиції. Для повернення в каталог перевірте її ціну, кольори та розміри."); }
     finally { setBusy(false); }
   }
-  return <div className="workspace-stack uniform-catalog-admin"><button className="secondary-action" onClick={() => setEditing("new")}><Plus size={16} />Нова позиція</button>{error && <StatusMessage kind="error">{error}</StatusMessage>}<div className="uniform-catalog-grid">{catalog.map(item => <article key={item.id} className={`uniform-catalog-entry${item.is_active ? "" : " inactive"}`}><UniformProductImage imageKey={item.image_key} name={item.name} /><div><h3>{item.name}</h3><b>{money(item.unit_price)}</b><p>{item.colors?.join(" / ")} · {item.sizes.join(", ")}</p><div className="uniform-submit-actions"><button className="text-action" disabled={busy} onClick={() => setEditing(item)}>Редагувати</button><button className="text-action" disabled={busy} onClick={() => void toggle(item)}>{item.is_active ? "Приховати" : "Повернути"}</button></div></div></article>)}</div>{editing && <Modal title={editing === "new" ? "Нова позиція форми" : "Редагувати позицію форми"} onClose={() => setEditing(null)}><CatalogEditor client={client} item={editing === "new" ? undefined : editing} onSaved={async () => { setEditing(null); await onChanged(); }} /></Modal>}</div>;
+  async function remove() {
+    if (!removing || removeInFlight.current || busy) return;
+    removeInFlight.current = true; setBusy(true); setRemoveError(null);
+    try {
+      await deleteUniformCatalogItem(client, removing);
+      onRemoved(removing); setRemoving(null);
+    } catch (caught) { setRemoveError(uniformCatalogRemovalError(caught)); }
+    finally { removeInFlight.current = false; setBusy(false); }
+  }
+  return <div className="workspace-stack uniform-catalog-admin">
+    <button className="secondary-action" disabled={busy} onClick={() => setEditing("new")}><Plus size={16} />Нова позиція</button>
+    {error && <StatusMessage kind="error">{error}</StatusMessage>}
+    {catalog.length ? <div className="uniform-catalog-grid">{catalog.map(item => <article key={item.id} className={`uniform-catalog-entry${item.is_active ? "" : " inactive"}`}>
+      <UniformProductImage imageKey={item.image_key} name={item.name} />
+      <div><h3>{item.name}</h3><b>{money(item.unit_price)}</b><p>{item.colors?.join(" / ")} · {item.sizes.join(", ")}</p>
+        <div className="uniform-submit-actions">
+          <button className="text-action" disabled={busy} onClick={() => setEditing(item)}>Редагувати</button>
+          <button className="text-action" disabled={busy} onClick={() => void toggle(item)}>{item.is_active ? "Приховати" : "Повернути"}</button>
+          <button className="text-action uniform-remove-action" disabled={busy} onClick={() => { setRemoveError(null); setError(null); setRemoving(item); }}><Trash2 size={14} />Видалити</button>
+        </div>
+      </div>
+    </article>)}</div> : <EmptyState title="У каталозі немає позицій" />}
+    {editing && <Modal title={editing === "new" ? "Нова позиція форми" : "Редагувати позицію форми"} onClose={() => setEditing(null)}><CatalogEditor client={client} item={editing === "new" ? undefined : editing} onSaved={async () => { setEditing(null); await onChanged(); }} /></Modal>}
+    {removing && <Modal title="Видалити позицію форми?" onClose={() => !busy && setRemoving(null)} footer={<>
+      <button className="secondary-action" disabled={busy} onClick={() => setRemoving(null)}>Скасувати</button>
+      <button className="danger-action" disabled={busy} onClick={() => void remove()}>{busy ? "Видалення…" : "Видалити позицію"}</button>
+    </>}><p>Позицію «{removing.name}» буде прибрано з каталогу. Збережені заявки та записи видачі залишаться.</p>{removeError && <><StatusMessage kind="error">{removeError}</StatusMessage><button className="text-action" disabled={busy} onClick={() => { setRemoving(null); void onChanged(); }}>Оновити каталог</button></>}</Modal>}
+  </div>;
 }
 
 function CatalogEditor({ client, item, onSaved }: { client: SupabaseClient; item?: UniformCatalogItem; onSaved: () => Promise<void> }) {

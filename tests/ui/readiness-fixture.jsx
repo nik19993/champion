@@ -26,6 +26,7 @@ class Query {
   constructor(table) { this.table = table; this.filters = []; }
   select(fields, options) { this.options = options; return this; }
   eq(key, value) { this.filters.push(row => row[key] === value); return this; }
+  is(key, value) { this.filters.push(row => value === null ? row[key] == null : row[key] === value); return this; }
   order() { return this; }
   range(start, end) { this.start = start; this.end = end; return this; }
   single() { this.one = true; return this; }

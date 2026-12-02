@@ -16,7 +16,7 @@ const persist=()=>localStorage.setItem('uniform-qa-db',JSON.stringify(qa.db));
 function full(order){return {...structuredClone(order),players:{...players.find(p=>p.id===order.player_id),groups:group},requester:{full_name:coach.full_name}};}
 class Query {
  constructor(table){this.table=table;this.filters=[];}
- select(){return this;} order(){return this;} eq(k,v){this.filters.push(r=>r[k]===v);return this;} in(k,v){this.filters.push(r=>v.includes(r[k]));return this;}
+ select(){return this;} order(){return this;} is(k,v){this.filters.push(r=>v===null?r[k]==null:r[k]===v);return this;} eq(k,v){this.filters.push(r=>r[k]===v);return this;} in(k,v){this.filters.push(r=>v.includes(r[k]));return this;}
  range(start,end){this.start=start;this.end=end;return this;} single(){this.one=true;return this;} abortSignal(){return this;}
  update(payload){this.payload=payload;return this;} insert(payload){this.payload=payload;this.inserted=true;return this;}
  then(resolve,reject){return Promise.resolve().then(()=>{
@@ -34,6 +34,15 @@ const client={from:table=>new Query(table),rpc(name,args){return {abortSignal(){
  if(qa.mode==='wrong')return {data:{id:'wrong'},error:null};
  const orders=qa.db.uniform_requests;
  const now=()=>new Date(++qa.sequence).toISOString();
+ if(name==='delete_uniform_catalog_item'){
+  const entry=qa.db.uniform_catalog_items.find(c=>c.id===args.p_item_id);
+  if(!entry||entry.deleted_at)return {data:{id:args.p_item_id,removed:true,history_preserved:Boolean(entry)},error:null};
+  if(entry.updated_at!==args.p_expected_updated_at)return {data:null,error:{code:'40001',message:'UNIFORM_CATALOG_ITEM_CHANGED'}};
+  const used=orders.some(order=>(order.uniform_request_items??[]).some(item=>item.catalog_item_id===entry.id));
+  if(used){entry.deleted_at=now();entry.updated_at=now();entry.is_active=false;}else qa.db.uniform_catalog_items=qa.db.uniform_catalog_items.filter(c=>c.id!==entry.id);
+  persist();return {data:{id:args.p_item_id,removed:true,history_preserved:used},error:null};
+ }
+
  let order;
  if(name==='save_uniform_order'){
   order=orders.find(r=>r.last_operation_id===args.p_operation_id||r.creation_operation_id===args.p_operation_id);

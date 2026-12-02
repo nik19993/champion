@@ -132,5 +132,29 @@ try {
  await owner();await db.query('update coach_group_assignments set is_active=true where coach_id=$1',[coach]);await db.query("update profiles set status='suspended' where id=$1",[coach]);
  await identity(coach);await rejected(saveSql,saveArgs([],false,third.updated_at),'42501');
  await owner();await db.exec('set role anon');await rejected(saveSql,saveArgs([]),'42501');
- console.log(`PASS: ${checks} uniform schema, permissions, validation, pricing, replay, cleanup and history checks. Synthetic data only.`);
+
+ // Deletion is an MFA administrator operation; referenced order snapshots are immutable.
+ await owner();
+ const oldItems=await scalar("select md5(string_agg(to_jsonb(i)::text,'' order by id)) as value from uniform_request_items i"),oldOrders=await scalar("select md5(string_agg(to_jsonb(r)::text,'' order by id)) as value from uniform_requests r");
+ await db.exec('begin;'+await read('supabase/migrations/20261202073526_delete_obsolete_uniform_catalog_items.sql')+'commit;');
+ const deleteSql='select public.delete_uniform_catalog_item($1,$2) as value';
+ const used=(await db.query('select * from uniform_catalog_items where id=$1',[shirt.id])).rows[0];
+ check(await scalar('select count(*)::int as value from uniform_catalog_items where deleted_at is not null'),0,'migration deletes no catalogue entries');
+ await identity(stranger);await rejected(deleteSql,[used.id,used.updated_at],'42501');
+ await identity(admin);await rejected(deleteSql,[used.id,used.updated_at],'42501');
+ await identity(admin,'aal2');await rejected(deleteSql,[used.id,'2000-01-01'],'UNIFORM_CATALOG_ITEM_CHANGED');
+ const removed=await scalar(deleteSql,[used.id,used.updated_at]);check(removed,{id:used.id,removed:true,history_preserved:true});
+ check(await scalar('select is_active as value from uniform_catalog_items where id=$1',[used.id]),false);
+ check(await scalar('select deleted_at is not null as value from uniform_catalog_items where id=$1',[used.id]),true);
+ check(await scalar("select md5(string_agg(to_jsonb(i)::text,'' order by id)) as value from uniform_request_items i"),oldItems,'issued item snapshots survive catalogue removal');
+ check(await scalar("select md5(string_agg(to_jsonb(r)::text,'' order by id)) as value from uniform_requests r"),oldOrders,'order status and issuance history survive');
+ check((await scalar(deleteSql,[used.id,used.updated_at])).removed,true,'repeat request confirms the same removal');
+ await rejected('update uniform_catalog_items set is_active=true where id=$1',[used.id],'23514');
+ const unused=(await db.query("insert into uniform_catalog_items(name,unit_price,colors,sizes) values('Synthetic obsolete item',10,array['Чорний'],array['S']) returning *")).rows[0];
+ await rejected(deleteSql,[unused.id,null],'UNIFORM_CATALOG_ITEM_CHANGED');
+ check(await scalar(deleteSql,[unused.id,unused.updated_at]),{id:unused.id,removed:true,history_preserved:false});
+ check(await scalar('select count(*)::int as value from uniform_catalog_items where id=$1',[unused.id]),0,'unused entry removed entirely');
+ check((await scalar(deleteSql,[unused.id,unused.updated_at])).removed,true,'hard deletion is retry-safe');
+ await owner();await db.exec('set role anon');await rejected(deleteSql,[used.id,used.updated_at],'42501');
+ console.log(`PASS: ${checks} uniform ordering, permissions, validation, removal and history checks. Synthetic data only.`);
 } catch(error){console.error(error.message,error.code??'');console.error(error.stack);process.exitCode=1;}finally{await db.close();}

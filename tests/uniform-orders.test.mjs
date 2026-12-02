@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { draftUniformItems, hasIssuedUniform, orderDraftLines, procurementSummary, uniformTotals, validateUniformDraft, uniformRosterSummary } from '../lib/domain/uniform.ts';
-import { loadUniformOrders } from '../lib/supabase/uniform.ts';
+import { loadUniformOrders, deleteUniformCatalogItem, uniformCatalogRemovalError } from '../lib/supabase/uniform.ts';
 
 const catalog = [{ id:'shirt', name:'Ігрова футболка', is_active:true, sizes:['S','M'], colors:['Жовтий','Чорний'], unit_price:740, supports_number:true, supports_surname:true, surname_print_price:100, number_print_price:null }];
 const line = { catalog_item_id:'shirt', item_name:'Ігрова футболка', color:'Жовтий', size:'S', quantity:2, unit_price:740, print_number:1, number_print_price:null, surname_print:'Тестовий', surname_print_price:100 };
@@ -67,4 +67,14 @@ test('incomplete legacy issuance is never described as never ordered and does no
   assert.deepEqual(uniformRosterSummary({id:'legacy',status:'issued'}),{hasIssued:true,hasPending:false,issuedPositions:[]});
   const result=uniformRosterSummary({id:'invalid',status:'issued',uniform_request_items:[{catalog_item_id:'one',quantity:0},{catalog_item_id:'two',quantity:-1},{catalog_item_id:'three',quantity:1.5}]});
   assert.equal(result.issuedPositions.length,0);
+});
+
+
+test('catalogue removal requires an acknowledgement for the exact item',async()=>{
+  const item={id:'item',updated_at:'2026-12-01T10:00:00Z'};
+  function client(result){return {rpc(name,args){assert.equal(name,'delete_uniform_catalog_item');assert.deepEqual(args,{p_item_id:item.id,p_expected_updated_at:item.updated_at});return {abortSignal(){return Promise.resolve(result);}};}};}
+  for(const history of [true,false])assert.equal((await deleteUniformCatalogItem(client({data:{id:'item',removed:true,history_preserved:history},error:null}),item)).history_preserved,history);
+  for(const data of [null,{}, {id:'wrong',removed:true,history_preserved:false},{id:'item',removed:false,history_preserved:true},{id:'item',removed:true}])await assert.rejects(deleteUniformCatalogItem(client({data,error:null}),item),/NOT_CONFIRMED/);
+  const error={code:'42501'};await assert.rejects(deleteUniformCatalogItem(client({data:null,error}),item),e=>e===error);
+  assert.match(uniformCatalogRemovalError({code:'40001'}),/Оновіть каталог/);
 });

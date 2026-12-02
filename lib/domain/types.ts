@@ -297,6 +297,7 @@ export interface UniformCatalogItem {
   sizes: string[];
   sort_order?: number;
   is_active: boolean;
+  deleted_at?: string | null;
   sku?: string | null;
   unit_price?: number | null;
   colors?: string[];
