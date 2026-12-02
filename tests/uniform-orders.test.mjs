@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { draftUniformItems, hasIssuedUniform, orderDraftLines, procurementSummary, uniformTotals, validateUniformDraft } from '../lib/domain/uniform.ts';
+import { draftUniformItems, hasIssuedUniform, orderDraftLines, procurementSummary, uniformTotals, validateUniformDraft, uniformRosterSummary } from '../lib/domain/uniform.ts';
 import { loadUniformOrders } from '../lib/supabase/uniform.ts';
 
 const catalog = [{ id:'shirt', name:'Ігрова футболка', is_active:true, sizes:['S','M'], colors:['Жовтий','Чорний'], unit_price:740, supports_number:true, supports_surname:true, surname_print_price:100, number_print_price:null }];
@@ -46,4 +46,25 @@ test('order loader paginates without quietly truncating or returning partial dat
   assert.deepEqual(await loadUniformOrders(client,[]),[]);assert.equal(calls,2);
   client.from=()=>({select(){return this;},order(){return this;},range(start){return Promise.resolve(start===0?{data:Array(200).fill({id:1})}:{data:null,error:new Error('denied')});}});
   await assert.rejects(loadUniformOrders(client),/denied/);
+});
+
+
+test('roster status excludes drafts and counts distinct issued product types', () => {
+  const item=(id,name,quantity=1)=>({catalog_item_id:id,item_name:name,quantity});
+  const order=(id,status,items=[])=>({id,status,uniform_request_items:items});
+  assert.deepEqual(uniformRosterSummary(null),{hasIssued:false,hasPending:false,issuedPositions:[]});
+  assert.deepEqual(uniformRosterSummary(order('draft','not_ordered',[item('shirt','Футболка')])),{hasIssued:false,hasPending:false,issuedPositions:[]});
+  for(const status of ['requested','preparing']) assert.deepEqual(uniformRosterSummary(order(status,status,[item('shirt','Футболка')])),{hasIssued:false,hasPending:true,issuedPositions:[]});
+  const result=uniformRosterSummary([
+    order('issued-one','issued',[item('shirt','Ігрова футболка',2),item('shorts','Шорти')]),
+    order('issued-two','issued',[item('shirt','Ігрова футболка'),item('socks','Гетри')]),
+    order('pending','requested',[item('bag','Рюкзак')]),
+  ]);
+  assert.equal(result.hasIssued,true);assert.equal(result.hasPending,true);assert.equal(result.issuedPositions.length,3);
+  assert.deepEqual(new Set(result.issuedPositions.map(p=>p.id)),new Set(['shirt','shorts','socks']));
+});
+test('incomplete legacy issuance is never described as never ordered and does not invent dots', () => {
+  assert.deepEqual(uniformRosterSummary({id:'legacy',status:'issued'}),{hasIssued:true,hasPending:false,issuedPositions:[]});
+  const result=uniformRosterSummary({id:'invalid',status:'issued',uniform_request_items:[{catalog_item_id:'one',quantity:0},{catalog_item_id:'two',quantity:-1},{catalog_item_id:'three',quantity:1.5}]});
+  assert.equal(result.issuedPositions.length,0);
 });

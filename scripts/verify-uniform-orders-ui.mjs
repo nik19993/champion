@@ -13,7 +13,7 @@ let browser,checks=0;
 const check=(actual,expected,message)=>{assert.deepEqual(actual,expected,message);checks++;};
 try{
  await build({entryPoints:[join(root,'tests/ui/uniform-orders-fixture.jsx')],outfile:join(temp,'fixture.js'),bundle:true,format:'iife',platform:'browser',jsx:'automatic',tsconfig:join(root,'tsconfig.json'),define:{'process.env.NODE_ENV':'"test"'}});
- const js=await fs.readFile(join(temp,'fixture.js')),css=await fs.readFile(join(root,'app/globals.css')),photo=await fs.readFile(join(root,'public/equipment/champion-catalog-2026.webp'));
+ const js=await fs.readFile(join(temp,'fixture.js')),css=await fs.readFile(join(root,'app/globals.css')),photo=await fs.readFile(join(root,'public/equipment/champion-catalog-2026-clear.webp'));
  browser=await chromium.launch({executablePath:resolve(process.argv[4]),headless:true,args:['--no-sandbox','--disable-dev-shm-usage']});
  const page=await browser.newPage({viewport:{width:1280,height:900}}),errors=[];
  page.on('pageerror',e=>errors.push(e.message));

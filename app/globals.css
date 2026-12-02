@@ -1469,3 +1469,13 @@ input, select, textarea { min-width: 0; max-width: 100%; }
 
 .membership-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 @media (max-width: 650px) { .membership-actions > button { width: 100%; } }
+
+/* Uniform state is compact and independent of the number of orders or pieces. */
+.player-uniform-status { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 5px 10px; max-width: 100%; font-size: 12px; line-height: 1.5; }
+.player-uniform-issued { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 7px; color: #25613b; font-weight: 700; }
+.player-uniform-dots { display: inline-flex; flex-wrap: wrap; gap: 4px; align-items: center; max-width: 100%; }
+.player-uniform-dot { display: block; flex: 0 0 8px; width: 8px; height: 8px; border: 1px solid #24603a; border-radius: 50%; background: #37814f; }
+.player-uniform-pending { color: #705510; font-weight: 650; }
+.player-uniform-none { color: var(--muted); }
+.uniform-card-heading .uniform-product-art, .uniform-catalog-entry .uniform-product-art { justify-self: center; }
+.uniform-catalog-entry .uniform-product-art { --uniform-art-max-height: 110px; }

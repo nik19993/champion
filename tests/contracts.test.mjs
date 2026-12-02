@@ -214,8 +214,9 @@ test("player uniform status accepts legacy relations and multiple orders in hist
   ]);
   assert.match(schema, /player_id uuid not null unique references public\.players\(id\)/i);
   for (const source of [coachPlayers, adminGroups]) {
-    assert.match(source, /uniform_requests\?: Relation<\{ id: string; status: UniformStatus \}>/);
-    assert.match(source, /hasIssuedUniform\(player\.uniform_requests\)/);
+    assert.match(source, /uniform_requests\?: Relation<UniformRosterOrder>/);
+    assert.match(source, /<PlayerUniformStatus orders=\{player\.uniform_requests\}/);
+    assert.match(source, /uniform_requests\(id, status, uniform_request_items\(catalog_item_id, item_name, quantity/);
     assert.doesNotMatch(source, /uniform_requests\?\.some/);
   }
 });

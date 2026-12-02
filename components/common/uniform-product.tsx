@@ -2,13 +2,15 @@ import type { CSSProperties } from 'react';
 import { money, uniformItemName, uniformTotals } from '@/lib/domain/uniform';
 import type { UniformRequestItem } from '@/lib/domain/types';
 
-// Display crops of the supplied catalogue photograph; one cached original asset.
+// Crops of the glare-restored catalogue. One cached WebP retains all product variants.
+const PHOTO_WIDTH = 1672;
+const PHOTO_HEIGHT = 941;
 const crops: Record<string, [number, number, number, number]> = {
-  'match-shirt': [93, 143, 127, 146], 'match-shirt:black': [305, 149, 122, 149],
-  shorts: [108, 291, 97, 106], 'shorts:yellow': [312, 300, 93, 96],
-  socks: [90, 398, 124, 140], 'socks:black': [300, 400, 111, 132],
-  'cotton-shirt': [504, 155, 131, 149], windbreaker: [494, 357, 138, 153],
-  'training-suit': [688, 163, 146, 340], 'travel-suit': [1053, 169, 145, 337], backpack: [892, 162, 127, 148],
+  'match-shirt': [122, 185, 164, 195], 'match-shirt:black': [405, 195, 151, 193],
+  shorts: [138, 379, 125, 138], 'shorts:yellow': [427, 388, 112, 133],
+  socks: [116, 518, 141, 176], 'socks:black': [394, 522, 143, 173],
+  'cotton-shirt': [661, 202, 173, 196], windbreaker: [658, 467, 164, 196],
+  'training-suit': [904, 205, 150, 445], 'travel-suit': [1378, 219, 176, 447], backpack: [1176, 217, 145, 187],
 };
 
 export function UniformProductImage({ imageKey, color, name }: { imageKey?: string | null; color?: string; name: string }) {
@@ -16,8 +18,8 @@ export function UniformProductImage({ imageKey, color, name }: { imageKey?: stri
   const crop = crops[`${imageKey}${variant}`] ?? crops[imageKey ?? ''];
   if (!crop) return <div className="uniform-art-placeholder" aria-hidden="true">♧</div>;
   const [x, y, width, height] = crop;
-  const style: CSSProperties = { aspectRatio: `${width}/${height}`, backgroundImage: 'url(/equipment/champion-catalog-2026.webp)',
-    backgroundSize: `${1280 / width * 100}% ${720 / height * 100}%`, backgroundPosition: `${x / (1280 - width) * 100}% ${y / (720 - height) * 100}%` };
+  const style: CSSProperties = { aspectRatio: `${width}/${height}`, maxWidth: `calc(var(--uniform-art-max-height, 150px) * ${width / height})`, backgroundImage: 'url(/equipment/champion-catalog-2026-clear.webp)',
+    backgroundSize: `${PHOTO_WIDTH / width * 100}% ${PHOTO_HEIGHT / height * 100}%`, backgroundPosition: `${x / (PHOTO_WIDTH - width) * 100}% ${y / (PHOTO_HEIGHT - height) * 100}%` };
   return <div className="uniform-product-art" role="img" aria-label={`${name}${color ? ` · ${color}` : ''}`} style={style} />;
 }
 

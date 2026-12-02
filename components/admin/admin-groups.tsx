@@ -16,12 +16,13 @@ import { GroupDeletion } from "@/components/admin/group-deletion";
 import { ADMIN_GROUP_SECTIONS, adminGroupPlayerCounts, groupsForAdminSection, playerCountLabel, type AdminGroupSection } from "@/lib/domain/admin-groups";
 import { locationCategoryLabel } from "@/lib/domain/location-groups";
 import { SeasonManagement } from "@/components/admin/season-management";
-import { hasIssuedUniform } from "@/lib/domain/uniform";
+import type { UniformRosterOrder } from "@/lib/domain/uniform";
+import { PlayerUniformStatus } from "@/components/common/player-uniform-status";
 import { groupCode, groupLabel } from "@/lib/domain/seasons";
 import { PlayerDetails } from "@/components/coach/coach-players";
 import { PlayerProfileEditor } from "@/components/coach/player-profile-editor";
 import { EVENT_LABELS, formatDate, formatTime, kyivDateKey, kyivMonthBounds } from "@/lib/domain/format";
-import type { EventType, GroupSummary, InventoryItem, Player, Profile, UniformStatus } from "@/lib/domain/types";
+import type { EventType, GroupSummary, InventoryItem, Player, Profile } from "@/lib/domain/types";
 
 interface GroupMetric extends GroupSummary {
   coachName: string;
@@ -31,7 +32,7 @@ interface GroupMetric extends GroupSummary {
 }
 
 interface AdminGroupPlayer extends Player {
-  uniform_requests?: Relation<{ id: string; status: UniformStatus }>;
+  uniform_requests?: Relation<UniformRosterOrder>;
   player_photos?: Array<{ is_current: boolean; file_assets?: { bucket: string; object_path: string } | null }>;
 }
 
@@ -221,7 +222,7 @@ function GroupDetailsModal({ client, group, onDelete, onClose, onPlayerOpen, onR
     setPaymentWarning(null);
     setPaymentIndicators({});
     void (async () => {
-      const { data, error: loadError } = await loadGroupPlayers(client, group.id, "id, group_id, full_name, first_name, last_name, middle_name, birth_date, birth_year, position, dominant_foot, coach_note, coach_note_author_id, coach_note_author_name, coach_note_updated_at, is_active, updated_at, groups(code, display_code, cohort_birth_year, season), uniform_requests(id, status), player_photos(is_current, file_assets(bucket, object_path))");
+      const { data, error: loadError } = await loadGroupPlayers(client, group.id, "id, group_id, full_name, first_name, last_name, middle_name, birth_date, birth_year, position, dominant_foot, coach_note, coach_note_author_id, coach_note_author_name, coach_note_updated_at, is_active, updated_at, groups(code, display_code, cohort_birth_year, season), uniform_requests(id, status, uniform_request_items(catalog_item_id, item_name, quantity, uniform_catalog_items(name))), player_photos(is_current, file_assets(bucket, object_path))");
       if (!active) return;
       if (loadError) {
         setPlayers([]);
@@ -284,9 +285,8 @@ function GroupDetailsModal({ client, group, onDelete, onClose, onPlayerOpen, onR
       {error && <StatusMessage kind="error">{error}</StatusMessage>}
       {paymentWarning && <StatusMessage kind="warning">{paymentWarning}</StatusMessage>}
       {loading ? <LoadingState label="Завантажуємо гравців…" /> : players.length ? <><SearchField value={search} onChange={setSearch} placeholder="Пошук за прізвищем або амплуа" />{filteredPlayers.length ? <div className="player-grid group-player-grid">{filteredPlayers.map((player) => {
-        const issued = hasIssuedUniform(player.uniform_requests);
         const payment = paymentIndicators[player.id];
-        return <button className="player-card" type="button" key={player.id} onClick={() => onPlayerOpen(player, photoUrls[player.id])}>{photoUrls[player.id] ? <Image unoptimized width={64} height={64} src={photoUrls[player.id]} alt="" /> : <span className="avatar-placeholder"><UserRound /></span>}<div><h2>{player.full_name}</h2><p>{player.birth_date ? new Date(player.birth_date).getFullYear() : player.birth_year ?? "Рік не вказано"} · {player.position || "Амплуа не вказано"}</p><div className="player-card-pills"><Pill tone={issued ? "success" : "warning"}>{issued ? "Є видана форма" : "Форма не видана"}</Pill>{payment && !payment.currentPaid && <Pill tone="danger">Не сплачено за {currentMonthName}</Pill>}{payment?.hasPastDebt && <Pill tone="danger">Є заборгованість</Pill>}</div></div><ChevronRight aria-hidden="true" /></button>;
+        return <button className="player-card" type="button" key={player.id} onClick={() => onPlayerOpen(player, photoUrls[player.id])}>{photoUrls[player.id] ? <Image unoptimized width={64} height={64} src={photoUrls[player.id]} alt="" /> : <span className="avatar-placeholder"><UserRound /></span>}<div><h2>{player.full_name}</h2><p>{player.birth_date ? new Date(player.birth_date).getFullYear() : player.birth_year ?? "Рік не вказано"} · {player.position || "Амплуа не вказано"}</p><div className="player-card-pills"><PlayerUniformStatus orders={player.uniform_requests} />{payment && !payment.currentPaid && <Pill tone="danger">Не сплачено за {currentMonthName}</Pill>}{payment?.hasPastDebt && <Pill tone="danger">Є заборгованість</Pill>}</div></div><ChevronRight aria-hidden="true" /></button>;
       })}</div> : <EmptyState title="Гравців за цим запитом не знайдено" />}</> : <EmptyState title="У цій групі ще немає гравців">Група залишається активною і доступною для призначення тренера.</EmptyState>}
     </section>
   </Modal>;

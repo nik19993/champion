@@ -1,4 +1,4 @@
-import type { UniformCatalogItem, UniformRequest, UniformRequestItem } from './types.ts';
+import type { UniformCatalogItem, UniformRequest, UniformRequestItem, UniformStatus } from './types.ts';
 
 export const UNIFORM_SIZES = ['3XS', 'XXS', 'XS', 'S', 'M', 'L'];
 export const UNIFORM_IMAGE_KEYS = ['match-shirt', 'shorts', 'socks', 'cotton-shirt', 'windbreaker', 'training-suit', 'travel-suit', 'backpack'];
@@ -115,4 +115,32 @@ export function uniformError(error: unknown) {
 
 export function hasIssuedUniform(value: { status: string } | { status: string }[] | null | undefined) {
   return (Array.isArray(value) ? value : value ? [value] : []).some(order => order.status === 'issued');
+}
+
+export interface UniformRosterOrder {
+  id: string;
+  status: UniformStatus;
+  uniform_request_items?: Array<{
+    catalog_item_id: string;
+    item_name?: string;
+    quantity: number;
+    uniform_catalog_items?: { name: string } | null;
+  }>;
+}
+
+/** One dot per issued product type, independent of quantities, variants and repeat orders. */
+export function uniformRosterSummary(value: UniformRosterOrder | UniformRosterOrder[] | null | undefined) {
+  const orders = Array.isArray(value) ? value : value ? [value] : [];
+  const issued = new Map<string, { id: string; name: string }>();
+  let hasPending = false, hasIssued = false;
+  for (const order of orders) {
+    if (order.status === 'requested' || order.status === 'preparing') hasPending = true;
+    if (order.status !== 'issued') continue;
+    hasIssued = true;
+    for (const item of order.uniform_request_items ?? []) {
+      if (!item.catalog_item_id || !Number.isSafeInteger(item.quantity) || item.quantity <= 0) continue;
+      issued.set(item.catalog_item_id, { id: item.catalog_item_id, name: item.item_name || item.uniform_catalog_items?.name || 'Позиція форми' });
+    }
+  }
+  return { hasPending, hasIssued, issuedPositions: [...issued.values()].sort((a, b) => a.name.localeCompare(b.name, 'uk-UA')) };
 }
