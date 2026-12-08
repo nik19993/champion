@@ -59,11 +59,7 @@ export function AdminUniform({ client, profile, groups }: { client: SupabaseClie
   return <div className="workspace-stack uniform-admin-page">
     <WorkspaceHeader title="Форма" description="Закупівля, нанесення номерів і прізвищ та видача гравцям" actions={<button className="secondary-action" onClick={() => void load()}>Оновити дані</button>} />
     <Tabs label="Каталоги адміністратора" value={category} onChange={next => { setCategory(next); setCatalogItemId("all"); }} items={UNIFORM_CATEGORIES} />
-    <section className="panel-section uniform-catalog-settings" aria-label="Каталог і ціни екіпірування"><h2>Каталог і ціни екіпірування</h2><p className="field-help">Ціни зберігаються в заявці під час її надсилання. Зміна каталогу застосовується до нових або повторно надісланих заявок.</p><UniformCatalogManager client={client} catalog={catalog} category={category} onChanged={load} onRemoved={item => {
-      setCatalog(previous => previous.filter(row => row.id !== item.id));
-      setCatalogItemId(current => current === item.id ? "all" : current);
-      setNotice(`Позицію «${item.name}» видалено з каталогу.`);
-    }} /></section>
+
     <Tabs<View> label="Замовлення форми" value={view} onChange={next => { setView(next); setNotice(null); }} items={[
       { value: "requested", label: "До замовлення" }, { value: "preparing", label: "Підготовка й видача" }, { value: "not_ordered", label: "Чернетки" }, { value: "issued", label: "Архів видач" },
     ].map(item => ({ ...item, value: item.value as View, badge: loading ? undefined : scoped.filter(order => order.status === item.value).length }))} />
@@ -78,6 +74,11 @@ export function AdminUniform({ client, profile, groups }: { client: SupabaseClie
       {view === "not_ordered" && <StatusMessage kind="warning">Це незавершені чернетки тренерів. Вони не входять до закупівлі.</StatusMessage>}
       {filtered.length ? <div className="uniform-fulfillment-list">{filtered.map(order => <AdminOrderCard key={order.id} client={client} profile={profile} order={order} onSaved={changed} />)}</div> : <EmptyState title={view === "requested" ? "Нових заявок на форму немає" : "У цьому списку замовлень немає"} />}
     </>}
+    <section className="panel-section uniform-catalog-settings" aria-label="Каталог і ціни екіпірування"><h2>Каталог і ціни екіпірування</h2><p className="field-help">Ціни зберігаються в заявці під час її надсилання. Зміна каталогу застосовується до нових або повторно надісланих заявок.</p><UniformCatalogManager client={client} catalog={catalog} category={category} onChanged={load} onRemoved={item => {
+      setCatalog(previous => previous.filter(row => row.id !== item.id));
+      setCatalogItemId(current => current === item.id ? "all" : current);
+      setNotice(`Позицію «${item.name}» видалено з каталогу.`);
+    }} /></section>
   </div>;
 }
 
