@@ -5,18 +5,19 @@ import { safeError } from "@/lib/domain/format";
 import { groupCode } from "@/lib/domain/seasons";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { BellRing, ChevronDown, Copy, KeyRound, MapPinned, Pencil, RefreshCw, Trash2, Users } from "lucide-react";
+import { ChevronDown, Copy, KeyRound, MapPinned, Pencil, RefreshCw, Trash2, Users } from "lucide-react";
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { AssignmentRequestError, loadCoachUsers, saveCoachAssignment } from "@/lib/supabase/admin-coach-assignment";
-import { Accordion, EmptyState, LoadingState, Modal, Pill, StatusMessage, WorkspaceHeader } from "@/components/common/workspace-ui";
+import { Accordion, LoadingState, Modal, Pill, StatusMessage, WorkspaceHeader } from "@/components/common/workspace-ui";
 import { SaveStateLabel, UndoLastChange, type SaveState } from "@/components/common/save-feedback";
 import { EvaluationManagement } from "@/components/admin/evaluation-management";
 import { InventoryManagement } from "@/components/admin/inventory-management";
 import { MethodologyManagement } from "@/components/admin/admin-management-methodology";
 import { MonthlyStarManagement } from "@/components/admin/monthly-star-management";
 import { RecoveryCodeManagement } from "@/components/auth/recovery-code-management";
+import { AnnouncementManagement } from "@/components/admin/announcement-management";
+import { GroupAssignmentPicker } from "@/components/common/group-assignment-picker";
 import { GroupCreation } from "@/components/admin/group-creation";
-import { AGE_GROUP_VALUES } from "@/lib/domain/age-groups";
 import type { GroupSummary, Profile, Venue } from "@/lib/domain/types";
 
 interface Props { client: SupabaseClient; profile: Profile; groups: GroupSummary[]; onGroupCreated: (group: GroupSummary) => void; onMfaRequired?: () => void; }
@@ -26,192 +27,6 @@ export function AdminManagement({ client, profile, groups, onGroupCreated, onMfa
   const [open, setOpen] = useState<Section | null>(null);
   const toggle = (value: Section) => setOpen((current) => current === value ? null : value);
   return <div className="workspace-stack"><WorkspaceHeader eyebrow="Системні налаштування" title="Керування" description="Розділи згортаються, щоб потрібна дія завжди залишалась поруч" /><div className="accordion-list"><Accordion priority="1" title="Оголошення тренерам" open={open === "announcements"} onToggle={() => toggle("announcements")}><AnnouncementManagement client={client} profile={profile} groups={groups} /></Accordion><Accordion priority="2" title="Користувачі й паролі" open={open === "users"} onToggle={() => toggle("users")}><UserManagement client={client} groups={groups} onGroupCreated={onGroupCreated} onMfaRequired={onMfaRequired} /></Accordion><Accordion priority="3" title="Зірка місяця" open={open === "monthly-star"} onToggle={() => toggle("monthly-star")}><MonthlyStarManagement client={client} profile={profile} groups={groups} /></Accordion><Accordion title="Інвентар" open={open === "inventory"} onToggle={() => toggle("inventory")}><InventoryManagement client={client} profile={profile} groups={groups} /></Accordion><Accordion title="Поля й майданчики" open={open === "venues"} onToggle={() => toggle("venues")}><VenueManagement client={client} profile={profile} /></Accordion><Accordion title="Тестування й оцінювання" open={open === "evaluation"} onToggle={() => toggle("evaluation")}><EvaluationManagement client={client} profile={profile} /></Accordion><MethodologyManagement client={client} profile={profile} groups={groups} open={open === "security" ? null : open} onOpen={toggle} /><Accordion title="Захист і відновлення доступу" open={open === "security"} onToggle={() => toggle("security")}><RecoveryCodeManagement client={client} /></Accordion></div></div>;
-}
-
-interface AnnouncementTarget {
-  target_type: "all" | "coach" | "age" | "group";
-  coach_id: string | null;
-  age: number | null;
-  group_id: string | null;
-}
-
-interface AnnouncementRow {
-  id: string;
-  title: string;
-  body: string;
-  starts_at: string;
-  ends_at?: string | null;
-  require_acknowledgement: boolean;
-  is_active: boolean;
-  announcement_targets?: AnnouncementTarget[];
-}
-
-function AnnouncementManagement({ client, profile, groups }: { client: SupabaseClient; profile: Profile; groups: GroupSummary[] }) {
-  const [coaches, setCoaches] = useState<Profile[]>([]);
-  const [history, setHistory] = useState<AnnouncementRow[]>([]);
-  const [title, setTitle] = useState("");
-  const [body, setBody] = useState("");
-  const [endsAt, setEndsAt] = useState("");
-  const [all, setAll] = useState(true);
-  const [coachIds, setCoachIds] = useState<string[]>([]);
-  const [ages, setAges] = useState<number[]>([]);
-  const [groupIds, setGroupIds] = useState<string[]>([]);
-  const [ack, setAck] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [pendingDelete, setPendingDelete] = useState<AnnouncementRow | null>(null);
-  const load = useCallback(async () => {
-    const [coachResult, announcementResult] = await Promise.all([
-      client.from("profiles").select("id, full_name, first_name, last_name, middle_name, email, role, status").eq("role", "coach").eq("status", "active").order("full_name"),
-      client.from("announcements").select("id, title, body, starts_at, ends_at, require_acknowledgement, is_active, announcement_targets(target_type, coach_id, age, group_id)").order("created_at", { ascending: false }).limit(20),
-    ]);
-    setCoaches((coachResult.data ?? []) as Profile[]);
-    setHistory((announcementResult.data ?? []) as unknown as AnnouncementRow[]);
-  }, [client]);
-  useEffect(() => { void load(); }, [load]);
-
-  function resetForm() {
-    setEditingId(null);
-    setTitle("");
-    setBody("");
-    setEndsAt("");
-    setCoachIds([]);
-    setAges([]);
-    setGroupIds([]);
-    setAll(true);
-    setAck(false);
-  }
-
-  function edit(item: AnnouncementRow) {
-    const targets = item.announcement_targets ?? [];
-    setEditingId(item.id);
-    setTitle(item.title);
-    setBody(item.body);
-    setEndsAt(item.ends_at?.slice(0, 10) ?? "");
-    setAll(targets.some((target) => target.target_type === "all"));
-    setCoachIds(targets.filter((target) => target.target_type === "coach" && target.coach_id).map((target) => target.coach_id as string));
-    setAges(targets.filter((target) => target.target_type === "age" && target.age != null).map((target) => target.age as number));
-    setGroupIds(targets.filter((target) => target.target_type === "group" && target.group_id).map((target) => target.group_id as string));
-    setAck(item.require_acknowledgement);
-    setMessage(null);
-    window.requestAnimationFrame(() => document.getElementById("announcement-editor")?.scrollIntoView({ behavior: "smooth", block: "start" }));
-  }
-
-  function buildTargets(announcementId: string): Array<{ announcement_id: string; target_type: string; coach_id: string | null; age: number | null; group_id: string | null }> {
-    return all
-      ? [{ announcement_id: announcementId, target_type: "all", coach_id: null, age: null, group_id: null }]
-      : [
-          ...coachIds.map((coachId) => ({ announcement_id: announcementId, target_type: "coach", coach_id: coachId, age: null, group_id: null })),
-          ...ages.map((age) => ({ announcement_id: announcementId, target_type: "age", coach_id: null, age, group_id: null })),
-          ...groupIds.map((groupId) => ({ announcement_id: announcementId, target_type: "group", coach_id: null, age: null, group_id: groupId })),
-        ];
-  }
-
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    setBusy(true);
-    setMessage(null);
-    const values = {
-      title: title.trim(),
-      body: body.trim(),
-      ends_at: endsAt ? new Date(`${endsAt}T23:59:59`).toISOString() : null,
-      require_acknowledgement: ack,
-      updated_by: profile.id,
-      updated_at: new Date().toISOString(),
-    };
-    if (editingId) {
-      const previous = history.find((item) => item.id === editingId);
-      const updateResult = await client.from("announcements").update(values).eq("id", editingId).select("id").single();
-      if (updateResult.error) {
-        setBusy(false);
-        setMessage("Оголошення не оновлено.");
-        return;
-      }
-      const removeResult = await client.from("announcement_targets").delete().eq("announcement_id", editingId);
-      if (removeResult.error) {
-        setBusy(false);
-        setMessage("Одержувачів не оновлено. Спробуйте ще раз.");
-        return;
-      }
-      const targetResult = await client.from("announcement_targets").insert(buildTargets(editingId));
-      if (targetResult.error) {
-        if (previous?.announcement_targets?.length) {
-          await client.from("announcement_targets").insert(previous.announcement_targets.map((target) => ({ ...target, announcement_id: editingId })));
-        }
-        setBusy(false);
-        setMessage("Текст збережено, але одержувачів не оновлено. Спробуйте ще раз.");
-        return;
-      }
-      resetForm();
-      setBusy(false);
-      setMessage("Оголошення оновлено.");
-      await load();
-      return;
-    }
-    const result = await client.from("announcements").insert({ ...values, starts_at: new Date().toISOString(), is_active: true, created_by: profile.id }).select("id").single();
-    if (result.error) {
-      setBusy(false);
-      setMessage("Оголошення не створено.");
-      return;
-    }
-    const targetResult = await client.from("announcement_targets").insert(buildTargets(result.data.id as string));
-    if (targetResult.error) {
-      await client.from("announcements").delete().eq("id", result.data.id);
-      setBusy(false);
-      setMessage("Оголошення не створено: не вдалося зберегти одержувачів.");
-      return;
-    }
-    resetForm();
-    setBusy(false);
-    setMessage("Оголошення створено. Воно з’явиться лише у вкладці «План» відповідних тренерів.");
-    await load();
-  }
-
-  async function remove() {
-    if (!pendingDelete) return;
-    setBusy(true);
-    const result = await client.from("announcements").delete().eq("id", pendingDelete.id);
-    setBusy(false);
-    if (result.error) {
-      setMessage("Оголошення не видалено.");
-      setPendingDelete(null);
-      return;
-    }
-    if (editingId === pendingDelete.id) resetForm();
-    setPendingDelete(null);
-    setMessage("Оголошення видалено.");
-    await load();
-  }
-
-  const hasError = message?.includes("не створено") || message?.includes("не оновлено") || message?.includes("не видалено");
-  return <>
-    <div className="management-grid">
-      <form id="announcement-editor" className="form-stack management-form announcement-editor" onSubmit={submit}>
-        <div className="form-title-row"><h3>{editingId ? "Редагування оголошення" : "Нове оголошення"}</h3>{editingId && <button type="button" className="secondary-action small" onClick={resetForm}>Скасувати</button>}</div>
-        <label><span>Назва</span><input value={title} onChange={(e) => setTitle(e.target.value)} required /></label>
-        <label><span>Текст</span><textarea rows={4} value={body} onChange={(e) => setBody(e.target.value)} required /></label>
-        <label><span>Показувати до</span><input type="date" value={endsAt} onChange={(e) => setEndsAt(e.target.value)} /></label>
-        <label className="check-field"><input type="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} /><span>Попросити позначити ознайомлення</span></label>
-        <fieldset>
-          <legend>Одержувачі</legend>
-          <label className="check-field"><input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} /><span>Усі тренери</span></label>
-          {!all && <>
-            <p className="field-caption">Конкретні тренери</p>
-            <div className="checkbox-grid">{coaches.map((coach) => <label className="check-field" key={coach.id}><input type="checkbox" checked={coachIds.includes(coach.id)} onChange={(e) => setCoachIds((ids) => e.target.checked ? [...ids, coach.id] : ids.filter((id) => id !== coach.id))} /><span>{coach.full_name}</span></label>)}</div>
-            <p className="field-caption">Вікові категорії — усі команди відповідного віку</p>
-            <div className="age-picker">{AGE_GROUP_VALUES.map((age) => <button type="button" key={age} className={ages.includes(age) ? "active" : ""} onClick={() => setAges((values) => values.includes(age) ? values.filter((value) => value !== age) : [...values, age])}>U{age}</button>)}</div>
-            <p className="field-caption">Конкретні групи</p>
-            <GroupAssignmentPicker groups={groups} selected={groupIds} onToggle={(groupId, selected) => setGroupIds((current) => selected ? [...current, groupId] : current.filter((id) => id !== groupId))} />
-          </>}
-        </fieldset>
-        {message && <StatusMessage kind={hasError ? "error" : "success"}>{message}</StatusMessage>}
-        <button className="primary-action" disabled={busy || (!all && !coachIds.length && !ages.length && !groupIds.length)}><BellRing size={18} />{busy ? "Збереження…" : editingId ? "Зберегти зміни" : "Створити оголошення"}</button>
-      </form>
-      <div><h3 className="management-title">Останні оголошення</h3>{history.length ? <div className="compact-list announcement-history">{history.map((item) => <article key={item.id}><div className="announcement-history-copy"><b>{item.title}</b><small>{item.ends_at ? `До ${new Date(item.ends_at).toLocaleDateString("uk-UA")}` : "Без кінцевої дати"}</small></div><Pill tone={item.is_active ? "success" : "neutral"}>{item.is_active ? "Активне" : "Вимкнене"}</Pill><div className="row-actions"><button type="button" className="secondary-action small" onClick={() => edit(item)}><Pencil size={15} />Редагувати</button><button type="button" className="danger-action small" onClick={() => setPendingDelete(item)}><Trash2 size={15} />Видалити</button></div></article>)}</div> : <EmptyState title="Оголошень ще немає" />}</div>
-    </div>
-    {pendingDelete && <Modal title="Видалити оголошення?" onClose={() => setPendingDelete(null)} footer={<><button type="button" className="secondary-action" onClick={() => setPendingDelete(null)}>Скасувати</button><button type="button" className="danger-action" disabled={busy} onClick={() => void remove()}><Trash2 size={17} />{busy ? "Видалення…" : "Видалити"}</button></>}><p className="confirmation-copy">Оголошення «{pendingDelete.title}» зникне у всіх тренерів. Цю дію неможливо скасувати.</p></Modal>}
-  </>;
 }
 
 interface UserRow extends Profile { coach_group_assignments?: Array<{ group_id: string; is_active: boolean }>; }
@@ -246,34 +61,6 @@ function isStrongTemporaryPassword(password: string) {
     && /[^A-Za-z0-9]/.test(password);
 }
 
-function GroupAssignmentPicker({ groups, selected, coachCounts, disabled, canAdd = true, onToggle }: {
-  groups: GroupSummary[];
-  selected: string[];
-  coachCounts?: ReadonlyMap<string, number>;
-  disabled?: boolean;
-  canAdd?: boolean;
-  onToggle: (groupId: string, assigned: boolean) => void;
-}) {
-  const sections = [
-    { title: "Вікові команди", items: groups.filter((group) => group.group_kind === "age") },
-    { title: "Воротарські групи", items: groups.filter((group) => group.group_kind === "goalkeeper") },
-    { title: "Групи локацій", items: groups.filter((group) => group.group_kind === "location") },
-  ];
-  return <div>{sections.map((section) => section.items.length > 0 && (
-    <div key={section.title} className="assignment-section">
-      <p className="field-caption">{section.title}</p>
-      <div className="checkbox-grid">{section.items.map((group) => {
-        const checked = selected.includes(group.id);
-        const full = (coachCounts?.get(group.id) ?? 0) >= 2;
-        return <label className="check-field" key={group.id}>
-          <input type="checkbox" checked={checked} disabled={disabled || (!checked && (full || !canAdd))}
-            onChange={(event) => onToggle(group.id, event.target.checked)} />
-          <span>{groupCode(group)}{full && !checked ? " · Уже двоє тренерів" : ""}</span>
-        </label>;
-      })}</div>
-    </div>
-  ))}</div>;
-}
 
 function adminUserError(error: unknown, fallback: string) {
   const code = error instanceof Error ? error.message : error && typeof error === "object" && "message" in error ? String(error.message) : String(error ?? "");

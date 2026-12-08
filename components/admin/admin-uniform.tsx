@@ -8,15 +8,15 @@ import { SaveStateLabel, UndoLastChange, type SaveState } from "@/components/com
 import { UniformItemDetails, UniformProductImage } from "@/components/common/uniform-product";
 import { groupCode } from "@/lib/domain/seasons";
 import { formatDate, UNIFORM_STATUS_LABELS } from "@/lib/domain/format";
-import { money, procurementSummary, uniformError, uniformItemName, UNIFORM_IMAGE_KEYS, UNIFORM_SIZES } from "@/lib/domain/uniform";
+import { money, procurementSummary, uniformCategory, uniformError, uniformItemName, UNIFORM_CATEGORIES, UNIFORM_IMAGE_KEYS, UNIFORM_SIZES, type UniformCategory } from "@/lib/domain/uniform";
 import { clearDraft, draftKey, readDraft, writeDraft } from "@/lib/offline/drafts";
 import { deleteUniformCatalogItem, uniformCatalogRemovalError, loadUniformOrders, reloadUniformOrder, UNIFORM_CATALOG_SELECT, type UniformOrder } from "@/lib/supabase/uniform";
 import type { GroupSummary, Profile, UniformCatalogItem, UniformStatus } from "@/lib/domain/types";
 
 type View = "requested" | "preparing" | "not_ordered" | "issued";
-interface AdminValues { status: UniformStatus; note: string; prices: Record<string, string>; }
+interface AdminValues { status: UniformStatus; note: string; prices: Record<string, string>; itemPrices?: Record<string, string>; }
 function valuesFor(order: UniformOrder): AdminValues {
-  return { status: order.status, note: order.admin_note ?? "", prices: Object.fromEntries((order.uniform_request_items ?? []).filter(item => item.id && item.print_number != null).map(item => [item.id!, item.number_print_price == null ? "" : String(item.number_print_price)])) };
+  return { status: order.status, note: order.admin_note ?? "", prices: Object.fromEntries((order.uniform_request_items ?? []).filter(item => item.id && item.print_number != null).map(item => [item.id!, item.number_print_price == null ? "" : String(item.number_print_price)])), itemPrices: Object.fromEntries((order.uniform_request_items ?? []).filter(item => item.id && item.unit_price == null).map(item => [item.id!, ""])) };
 }
 
 export function AdminUniform({ client, profile, groups }: { client: SupabaseClient; profile: Profile; groups: GroupSummary[] }) {
@@ -65,7 +65,7 @@ export function AdminUniform({ client, profile, groups }: { client: SupabaseClie
     </section>
     {error && <StatusMessage kind="error">{error}</StatusMessage>}{notice && <StatusMessage kind="success">{notice}</StatusMessage>}
     {loading ? <LoadingState /> : <>
-      {view === "requested" && summary.length > 0 && <section className="panel-section uniform-procurement"><h2>Що потрібно замовити</h2><p className="field-help">Нові надіслані заявки з урахуванням фільтрів. Речі, які вже готуються або видані, сюди не входять.</p><div className="uniform-summary-table"><table><thead><tr><th>Позиція</th><th>Колір</th><th>Розмір</th><th>Кількість</th><th>Вартість речей</th></tr></thead><tbody>{summary.map(row => <tr key={row.key}><td>{row.name}</td><td>{row.color}</td><td>{row.size}</td><td><b>{row.quantity} шт.</b></td><td>{money(row.equipment)}</td></tr>)}</tbody></table></div><p className="field-help">Номери й прізвища для нанесення наведено нижче в заявках кожного гравця. Нанесення оплачується окремо, якщо його не включено у вартість.</p></section>}
+      {view === "requested" && summary.length > 0 && <section className="panel-section uniform-procurement"><h2>Що потрібно замовити</h2><p className="field-help">Нові надіслані заявки з урахуванням фільтрів. Речі, які вже готуються або видані, сюди не входять.</p><div className="uniform-summary-table"><table><thead><tr><th>Позиція</th><th>Колір</th><th>Розмір</th><th>Кількість</th><th>Вартість речей</th></tr></thead><tbody>{summary.map(row => <tr key={row.key}><td>{row.name}</td><td>{row.color}</td><td>{row.size}</td><td><b>{row.quantity} шт.</b></td><td>{row.unknown ? (row.equipment > 0 ? `Від ${money(row.equipment)} · ціна уточнюється` : money(null)) : money(row.equipment)}</td></tr>)}</tbody></table></div><p className="field-help">Номери й прізвища для нанесення наведено нижче в заявках кожного гравця. Нанесення оплачується окремо, якщо його не включено у вартість.</p></section>}
       {view === "not_ordered" && <StatusMessage kind="warning">Це незавершені чернетки тренерів. Вони не входять до закупівлі.</StatusMessage>}
       {filtered.length ? <div className="uniform-fulfillment-list">{filtered.map(order => <AdminOrderCard key={order.id} client={client} profile={profile} order={order} onSaved={changed} />)}</div> : <EmptyState title={view === "requested" ? "Нових заявок на форму немає" : "У цьому списку замовлень немає"} />}
     </>}
@@ -117,19 +117,23 @@ function AdminOrderCard({ client, profile, order, onSaved }: { client: SupabaseC
     if (inFlight.current || !ready) return;
     setError(null);
     const prices = Object.entries(next.prices);
+    const itemPrices = Object.entries(next.itemPrices ?? {});
+    if (itemPrices.some(([, price]) => price !== "" && (!/^\d+(?:[.,]\d{1,2})?$/.test(price) || Number(price.replace(",", ".")) > 999999.99))) { setError("Вкажіть коректну ціну екіпірування в гривнях."); setSaveState("error"); return; }
+    if (["preparing", "issued"].includes(next.status) && (order.uniform_request_items ?? []).some(item => item.unit_price == null && !next.itemPrices?.[item.id ?? ""])) { setError("Уточніть ціну кожної позиції перед підготовкою або видачею."); setSaveState("error"); return; }
     if (prices.some(([, price]) => price !== "" && (!/^\d+(?:[.,]\d{1,2})?$/.test(price) || Number(price.replace(",", ".")) > 999999.99))) { setError("Вкажіть коректну ціну нанесення номера в гривнях."); setSaveState("error"); return; }
     if (["preparing", "issued"].includes(next.status) && prices.some(([, price]) => price === "")) { setError(uniformError(new Error("UNIFORM_PRINT_PRICE_REQUIRED"))); setSaveState("error"); return; }
     inFlight.current = true; setBusy(true); setSaveState("saving");
     try {
       const payload = { p_order_id: order.id, p_status: next.status, p_note: next.note, p_number_prices: prices.map(([id, price]) => ({ item_id: id, price: price === "" ? null : Number(price.replace(",", ".")) })), p_expected_updated_at: version.current };
-      const signature = JSON.stringify(payload);
+      const signature = JSON.stringify([payload, next.itemPrices ?? {}]);
       if (operation.current?.signature !== signature) operation.current = { signature, id: crypto.randomUUID() };
-      const result = await client.rpc("manage_uniform_order", { ...payload, p_operation_id: operation.current.id }).abortSignal(AbortSignal.timeout(20000)).single();
+      const equipmentQuotes = itemPrices.filter(([, price]) => price !== "").map(([id, price]) => ({ item_id: id, price: Number(price.replace(",", ".")) }));
+      const result = await client.rpc("manage_uniform_order_v2", { ...payload, p_item_prices: equipmentQuotes, p_operation_id: operation.current.id }).abortSignal(AbortSignal.timeout(20000)).single();
       const returned = result.data as { id?: string } | null;
       if (result.error || returned?.id !== order.id) throw result.error ?? new Error("INVALID_RESPONSE");
       const saved = await reloadUniformOrder(client, order.id);
       const confirmed = valuesFor(saved);
-      setUndoValue(undo ? null : savedValue); setValue(confirmed); setSavedValue(confirmed); version.current = saved.updated_at ?? null;
+      setUndoValue(undo || equipmentQuotes.length > 0 ? null : savedValue); setValue(confirmed); setSavedValue(confirmed); version.current = saved.updated_at ?? null;
       clearDraft(storageKey); operation.current = null; setSaveState("saved"); await onSaved(saved);
     } catch (caught) { setError(uniformError(caught)); setSaveState("error"); }
     finally { inFlight.current = false; setBusy(false); }
@@ -139,6 +143,7 @@ function AdminOrderCard({ client, profile, order, onSaved }: { client: SupabaseC
     {staleDraft && <StatusMessage kind="warning">Локальна чернетка застаріла. Показано поточні дані сервера.</StatusMessage>}
     <UniformItemDetails items={order.uniform_request_items ?? []} />
     <div className="uniform-admin-edit">
+      {(order.uniform_request_items ?? []).filter(item => item.id && item.unit_price == null).map(item => <label key={`price-${item.id}`}><span>{uniformItemName(item)} · {item.color} · {item.size}: ціна за одиницю, грн</span><input aria-label={`Ціна екіпірування: ${uniformItemName(item)} ${item.size}`} inputMode="decimal" placeholder="Ціна уточнюється" value={value.itemPrices?.[item.id!] ?? ""} disabled={busy} onChange={event => edit({ itemPrices: { ...value.itemPrices, [item.id!]: event.target.value } })} /></label>)}
       {(order.uniform_request_items ?? []).filter(item => item.id && item.print_number != null).map(item => <label key={item.id}><span>{uniformItemName(item)} · №{item.print_number} · {item.color} · {item.size}: нанесення за 1 шт., грн</span><input aria-label={`Ціна номера ${item.print_number}: ${item.color} ${item.size}`} inputMode="decimal" placeholder="Уточнити; 0 — включено" value={value.prices[item.id!] ?? ""} disabled={busy} onChange={event => edit({ prices: { ...value.prices, [item.id!]: event.target.value } })} /></label>)}
       <div className="uniform-admin-controls"><label><span>Стан замовлення</span><select aria-label="Стан замовлення" value={value.status} disabled={busy || order.status === "not_ordered"} onChange={event => edit({ status: event.target.value as UniformStatus })}>{(order.status === "not_ordered" ? ["not_ordered"] : ["requested", "preparing", "issued"]).map(status => <option key={status} value={status}>{UNIFORM_STATUS_LABELS[status as UniformStatus]}</option>)}</select></label><label className="uniform-note"><span>Коментар</span><input maxLength={2000} value={value.note} disabled={busy} onChange={event => edit({ note: event.target.value })} /></label></div>
       {error && <StatusMessage kind="error">{error}</StatusMessage>}
@@ -147,9 +152,10 @@ function AdminOrderCard({ client, profile, order, onSaved }: { client: SupabaseC
   </article>;
 }
 
-const imageNames: Record<string, string> = { "match-shirt": "Ігрова футболка", shorts: "Шорти", socks: "Гетри", "cotton-shirt": "Футболка ХБ", windbreaker: "Вітрівка", "training-suit": "Тренувальний костюм", "travel-suit": "Вихідний костюм", backpack: "Рюкзак" };
+const imageNames: Record<string, string> = { "match-shirt": "Ігрова футболка", shorts: "Шорти", socks: "Гетри", "cotton-shirt": "Футболка ХБ", windbreaker: "Вітрівка", "training-suit": "Тренувальний костюм", "travel-suit": "Вихідний костюм", backpack: "Рюкзак", 'gloves-cyclone': 'GK SAVE Cyclone grip', 'gloves-first': 'GK SAVE First grip', 'gloves-prime': 'GK SAVE Prime grip', 'gloves-wildsave': 'GK SAVE WILDSAVE' };
 
 function UniformCatalogManager({ client, catalog, onChanged, onRemoved }: { client: SupabaseClient; catalog: UniformCatalogItem[]; onChanged: () => Promise<void>; onRemoved: (item: UniformCatalogItem) => void }) {
+  const [category, setCategory] = useState<UniformCategory>('general');
   const [editing, setEditing] = useState<UniformCatalogItem | "new" | null>(null);
   const [removing, setRemoving] = useState<UniformCatalogItem | null>(null);
   const [removeError, setRemoveError] = useState<string | null>(null);
@@ -177,7 +183,8 @@ function UniformCatalogManager({ client, catalog, onChanged, onRemoved }: { clie
   return <div className="workspace-stack uniform-catalog-admin">
     <button className="secondary-action" disabled={busy} onClick={() => setEditing("new")}><Plus size={16} />Нова позиція</button>
     {error && <StatusMessage kind="error">{error}</StatusMessage>}
-    {catalog.length ? <div className="uniform-catalog-grid">{catalog.map(item => <article key={item.id} className={`uniform-catalog-entry${item.is_active ? "" : " inactive"}`}>
+    <Tabs label="Каталоги адміністратора" value={category} onChange={setCategory} items={UNIFORM_CATEGORIES} />
+    {catalog.some(item => uniformCategory(item) === category) ? <div className="uniform-catalog-grid">{catalog.filter(item => uniformCategory(item) === category).map(item => <article key={item.id} className={`uniform-catalog-entry${item.is_active ? "" : " inactive"}`}>
       <UniformProductImage imageKey={item.image_key} name={item.name} />
       <div><h3>{item.name}</h3><b>{money(item.unit_price)}</b><p>{item.colors?.join(" / ")} · {item.sizes.join(", ")}</p>
         <div className="uniform-submit-actions">
@@ -187,7 +194,7 @@ function UniformCatalogManager({ client, catalog, onChanged, onRemoved }: { clie
         </div>
       </div>
     </article>)}</div> : <EmptyState title="У каталозі немає позицій" />}
-    {editing && <Modal title={editing === "new" ? "Нова позиція форми" : "Редагувати позицію форми"} onClose={() => setEditing(null)}><CatalogEditor client={client} item={editing === "new" ? undefined : editing} onSaved={async () => { setEditing(null); await onChanged(); }} /></Modal>}
+    {editing && <Modal title={editing === "new" ? "Нова позиція форми" : "Редагувати позицію форми"} onClose={() => setEditing(null)}><CatalogEditor client={client} item={editing === "new" ? undefined : editing} initialCategory={category} onSaved={async () => { setEditing(null); await onChanged(); }} /></Modal>}
     {removing && <Modal title="Видалити позицію форми?" onClose={() => !busy && setRemoving(null)} footer={<>
       <button className="secondary-action" disabled={busy} onClick={() => setRemoving(null)}>Скасувати</button>
       <button className="danger-action" disabled={busy} onClick={() => void remove()}>{busy ? "Видалення…" : "Видалити позицію"}</button>
@@ -195,13 +202,14 @@ function UniformCatalogManager({ client, catalog, onChanged, onRemoved }: { clie
   </div>;
 }
 
-function CatalogEditor({ client, item, onSaved }: { client: SupabaseClient; item?: UniformCatalogItem; onSaved: () => Promise<void> }) {
+function CatalogEditor({ client, item, initialCategory, onSaved }: { client: SupabaseClient; item?: UniformCatalogItem; initialCategory: UniformCategory; onSaved: () => Promise<void> }) {
+  const [category, setCategory] = useState<UniformCategory>(item ? uniformCategory(item) : initialCategory);
   const [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null);
   const [numbered, setNumbered] = useState(item?.supports_number ?? false), [surnamed, setSurnamed] = useState(item?.supports_surname ?? false);
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); if (busy) return;
     const data = new FormData(event.currentTarget);
-    const value = { name: String(data.get("name") ?? "").trim(), unit_price: Number(data.get("price")), colors: String(data.get("colors") ?? "").split(",").map(s => s.trim()).filter(Boolean), sizes: String(data.get("sizes") ?? "").split(",").map(s => s.trim()).filter(Boolean), image_key: String(data.get("image") ?? "") || null, supports_number: numbered, supports_surname: surnamed, number_print_price: data.get("numberPrice") === "" || !numbered ? null : Number(data.get("numberPrice")), surname_print_price: surnamed ? Number(data.get("surnamePrice")) : 0, sort_order: item?.sort_order ?? 100, is_active: item?.is_active ?? true };
+    const value = { name: String(data.get("name") ?? "").trim(), category, unit_price: String(data.get("price") ?? "").trim() === "" ? null : Number(data.get("price")), colors: String(data.get("colors") ?? "").split(",").map(s => s.trim()).filter(Boolean), sizes: String(data.get("sizes") ?? "").split(",").map(s => s.trim()).filter(Boolean), image_key: String(data.get("image") ?? "") || null, supports_number: numbered, supports_surname: surnamed, number_print_price: data.get("numberPrice") === "" || !numbered ? null : Number(data.get("numberPrice")), surname_print_price: surnamed ? Number(data.get("surnamePrice")) : 0, sort_order: item?.sort_order ?? 100, is_active: item?.is_active ?? true };
     if (!value.name || !value.colors.length || !value.sizes.length) { setError("Вкажіть назву, кольори та розміри."); return; }
     setBusy(true); setError(null);
     try {
@@ -212,5 +220,5 @@ function CatalogEditor({ client, item, onSaved }: { client: SupabaseClient; item
     } catch { setError("Позицію не збережено. Перевірте значення та доступ адміністратора."); }
     finally { setBusy(false); }
   }
-  return <form className="form-stack" onSubmit={event => void save(event)}><fieldset disabled={busy} className="uniform-catalog-fields"><label><span>Назва позиції</span><input name="name" required maxLength={120} defaultValue={item?.name ?? ""} /></label><label><span>Ціна за 1 шт., грн</span><input type="number" name="price" min={0} max={999999.99} step="0.01" required defaultValue={item?.unit_price ?? ""} /></label><label><span>Кольори через кому</span><input name="colors" required defaultValue={item?.colors?.join(", ") ?? ""} /></label><label><span>Розміри через кому</span><input name="sizes" required defaultValue={item?.sizes.join(", ") ?? UNIFORM_SIZES.join(", ")} /></label><label><span>Фото з клубного каталогу</span><select name="image" defaultValue={item?.image_key ?? ""}><option value="">Без фото</option>{UNIFORM_IMAGE_KEYS.map(key => <option key={key} value={key}>{imageNames[key]}</option>)}</select></label><label className="check-field"><input type="checkbox" checked={numbered} onChange={event => setNumbered(event.target.checked)} /><span>Можна нанести номер</span></label>{numbered && <label><span>Нанесення номера за 1 шт., грн · порожньо — уточнюється</span><input name="numberPrice" type="number" min={0} max={999999.99} step="0.01" defaultValue={item?.number_print_price ?? ""} /></label>}<label className="check-field"><input type="checkbox" checked={surnamed} onChange={event => setSurnamed(event.target.checked)} /><span>Можна нанести прізвище</span></label>{surnamed && <label><span>Нанесення прізвища за 1 шт., грн</span><input name="surnamePrice" type="number" required min={0} max={999999.99} step="0.01" defaultValue={item?.surname_print_price ?? 100} /></label>}</fieldset>{error && <StatusMessage kind="error">{error}</StatusMessage>}<button className="primary-action" disabled={busy}>{busy ? "Збереження…" : "Зберегти позицію"}</button></form>;
+  return <form className="form-stack" onSubmit={event => void save(event)}><fieldset disabled={busy} className="uniform-catalog-fields"><label><span>Каталог</span><select value={category} onChange={event => setCategory(event.target.value as UniformCategory)}>{UNIFORM_CATEGORIES.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label><label><span>Назва позиції</span><input name="name" required maxLength={120} defaultValue={item?.name ?? ""} /></label><label><span>Ціна за 1 шт., грн</span><input type="number" name="price" min={0} max={999999.99} step="0.01" required={category !== "goalkeeper"} placeholder={category === "goalkeeper" ? "Ціна уточнюється" : undefined} defaultValue={item?.unit_price ?? ""} /></label><label><span>Кольори через кому</span><input name="colors" required defaultValue={item?.colors?.join(", ") ?? ""} /></label><label><span>Розміри через кому</span><input name="sizes" required defaultValue={item?.sizes.join(", ") ?? UNIFORM_SIZES.join(", ")} /></label><label><span>Фото з клубного каталогу</span><select name="image" defaultValue={item?.image_key ?? ""}><option value="">Без фото</option>{UNIFORM_IMAGE_KEYS.map(key => <option key={key} value={key}>{imageNames[key]}</option>)}</select></label><label className="check-field"><input type="checkbox" checked={numbered} onChange={event => setNumbered(event.target.checked)} /><span>Можна нанести номер</span></label>{numbered && <label><span>Нанесення номера за 1 шт., грн · порожньо — уточнюється</span><input name="numberPrice" type="number" min={0} max={999999.99} step="0.01" defaultValue={item?.number_print_price ?? ""} /></label>}<label className="check-field"><input type="checkbox" checked={surnamed} onChange={event => setSurnamed(event.target.checked)} /><span>Можна нанести прізвище</span></label>{surnamed && <label><span>Нанесення прізвища за 1 шт., грн</span><input name="surnamePrice" type="number" required min={0} max={999999.99} step="0.01" defaultValue={item?.surname_print_price ?? 100} /></label>}</fieldset>{error && <StatusMessage kind="error">{error}</StatusMessage>}<button className="primary-action" disabled={busy}>{busy ? "Збереження…" : "Зберегти позицію"}</button></form>;
 }

@@ -6,7 +6,7 @@ export interface UniformOrder extends Omit<UniformRequest, 'players'> {
   requester?: { full_name: string } | null;
 }
 
-export const UNIFORM_CATALOG_SELECT = 'id, name, sizes, sort_order, is_active, sku, unit_price, colors, image_key, supports_number, supports_surname, number_print_price, surname_print_price, updated_at, deleted_at';
+export const UNIFORM_CATALOG_SELECT = 'id, name, sizes, sort_order, is_active, sku, unit_price, colors, image_key, supports_number, supports_surname, number_print_price, surname_print_price, updated_at, deleted_at, category';
 export const UNIFORM_ORDER_SELECT = `id, player_id, status, admin_note, created_at, updated_at, issued_at, players(id, full_name, group_id, groups(id, code, display_code)), requester:profiles!uniform_requests_requested_by_fkey(full_name), uniform_request_items(id, catalog_item_id, item_name, size, color, quantity, unit_price, print_number, surname_print, number_print_price, surname_print_price, uniform_catalog_items(${UNIFORM_CATALOG_SELECT}))`;
 
 export async function loadUniformOrders(client: SupabaseClient, playerIds?: string[]) {

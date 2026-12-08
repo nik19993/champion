@@ -92,6 +92,32 @@ try{
  await page.locator('.uniform-player-picker select').selectOption('player-b');await page.locator('.uniform-product-card').first().waitFor();
  check(await page.locator('.uniform-product-card').getByRole('heading',{name:'Рюкзак',exact:true}).count(),0,'deleted product not offered in a new order');
  check(await page.locator('.uniform-product-card').getByRole('heading',{name:'Ігрова футболка',exact:true}).count(),0,'issued product remains historical only');
+ // Goalkeeper catalogue remains separate while sharing one player basket.
+ await page.getByRole('tab',{name:'Для воротарів',exact:true}).click();
+ check(await page.locator('.uniform-product-card').count(),4,'four glove models in a separate catalogue');
+ const gloves=page.locator('.uniform-product-card').filter({has:page.getByRole('heading',{name:'GK SAVE Cyclone grip',exact:true})});
+ check(await gloves.getByText('Ціна уточнюється',{exact:true}).count(),1,'unknown price is never shown as free');
+ await gloves.getByRole('checkbox',{name:'Обрати',exact:true}).check();
+ check(await gloves.getByLabel('GK SAVE Cyclone grip: розмір 1',{exact:true}).locator('option').allTextContents(),['Оберіть розмір','7','8','9','10'],'supplied glove sizes only');
+ await gloves.getByLabel('GK SAVE Cyclone grip: розмір 1',{exact:true}).selectOption('7');
+ await page.getByRole('tab',{name:'Клубна форма',exact:true}).click();
+ check(await page.locator('.uniform-basket').getByText('GK SAVE Cyclone grip',{exact:true}).count(),1,'basket survives catalogue switching');
+ check(await page.locator('.uniform-basket').innerText().then(text=>text.includes('Попередня сума: Ціна уточнюється')),true,'unknown total is explicit');
+ await page.getByRole('button',{name:'Надіслати заявку',exact:true}).click();await page.getByText(/Заявку надіслано адміністратору/).waitFor();checks++;
+ await page.getByRole('button',{name:'Тест: адміністратор',exact:true}).click();
+ const gloveOrder=page.locator('.uniform-fulfillment-card').filter({has:page.getByRole('heading',{name:'Інший Гравець',exact:true})});
+ await gloveOrder.getByLabel('Стан замовлення',{exact:true}).selectOption('preparing');
+ await gloveOrder.getByRole('button',{name:'Зберегти',exact:true}).click();await gloveOrder.getByRole('alert').filter({hasText:'Уточніть ціну кожної позиції'}).waitFor();checks++;
+ await gloveOrder.getByLabel('Ціна екіпірування: GK SAVE Cyclone grip 7',{exact:true}).fill('500');
+ await gloveOrder.getByRole('button',{name:'Зберегти',exact:true}).click();await page.getByRole('tab',{name:/Підготовка й видача/}).click();await gloveOrder.getByRole('heading',{name:'Інший Гравець',exact:true}).waitFor();
+ check(await gloveOrder.getByText('1 × 500 грн',{exact:true}).count(),1,'agreed quote is displayed on the order');
+ await page.getByText('Каталог і ціни екіпірування',{exact:true}).click();
+ await page.getByRole('tab',{name:'Для воротарів',exact:true}).click();
+ check(await page.locator('.uniform-catalog-entry').count(),4,'administrator sees the goalkeeper catalogue separately');
+ await page.locator('.uniform-catalog-entry').first().getByRole('button',{name:'Редагувати',exact:true}).click();
+ const editor=page.getByRole('dialog',{name:'Редагувати позицію форми',exact:true});
+ check(await editor.getByLabel('Ціна за 1 шт., грн',{exact:true}).inputValue(),'','empty catalogue price is retained');
+ check(await editor.getByLabel('Ціна за 1 шт., грн',{exact:true}).evaluate(el=>el.required),false,'unknown goalkeeper price is allowed');
  check(errors,[],'no uncaught browser errors');
  console.log(`PASS: ${checks} trainer/admin persistence, validation, procurement, pricing, retry and responsive browser checks.`);
 }finally{if(browser)await browser.close();await fs.rm(temp,{recursive:true,force:true});}

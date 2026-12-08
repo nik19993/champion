@@ -2953,6 +2953,7 @@ export type Database = {
       }
       uniform_catalog_items: {
         Row: {
+          category: string
           colors: string[]
           created_at: string
           created_by: string | null
@@ -2974,6 +2975,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          category?: string
           colors?: string[]
           created_at?: string
           created_by?: string | null
@@ -2994,6 +2996,7 @@ export type Database = {
           updated_by?: string | null
         }
         Update: {
+          category?: string
           colors?: string[]
           created_at?: string
           created_by?: string | null
@@ -3322,6 +3325,20 @@ export type Database = {
       }
     }
     Functions: {
+      acknowledge_announcement: {
+        Args: { p_announcement_id: string; p_expected_updated_at: string }
+        Returns: {
+          announcement_id: string
+          profile_id: string
+          read_at: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "announcement_reads"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
       admin_assign_groups: {
         Args: { p_coach_id: string; p_group_ids: string[] }
         Returns: undefined
@@ -3333,6 +3350,14 @@ export type Database = {
       advance_club_season: {
         Args: { p_expected_start_year: number; p_next_start_year: number }
         Returns: number
+      }
+      announcement_recipient_status: {
+        Args: { p_announcement_id: string }
+        Returns: {
+          full_name: string
+          profile_id: string
+          read_at: string
+        }[]
       }
       archive_content: {
         Args: { p_all?: boolean; p_dataset: string; p_rows: Json }
@@ -3546,6 +3571,38 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      manage_uniform_order_v2: {
+        Args: {
+          p_expected_updated_at: string
+          p_item_prices: Json
+          p_note: string
+          p_number_prices: Json
+          p_operation_id: string
+          p_order_id: string
+          p_status: string
+        }
+        Returns: {
+          admin_note: string | null
+          created_at: string
+          creation_operation_id: string | null
+          id: string
+          issued_at: string | null
+          last_operation_id: string | null
+          number: number | null
+          player_id: string
+          requested_by: string | null
+          status: Database["public"]["Enums"]["uniform_status"]
+          surname_print: string | null
+          updated_at: string
+          updated_by: string | null
+        }
+        SetofOptions: {
+          from: "*"
+          to: "uniform_requests"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
       move_methodology_task: {
         Args: { p_direction: number; p_task_id: string }
         Returns: undefined
@@ -3591,6 +3648,35 @@ export type Database = {
           p_title: string
         }
         Returns: string
+      }
+      save_announcement: {
+        Args: {
+          p_ack: boolean
+          p_ends_at: string
+          p_expected_updated_at: string
+          p_id: string
+          p_targets: Json
+          p_text: string
+        }
+        Returns: {
+          body: string
+          created_at: string
+          created_by: string | null
+          ends_at: string | null
+          id: string
+          is_active: boolean
+          require_acknowledgement: boolean
+          starts_at: string
+          title: string
+          updated_at: string
+          updated_by: string | null
+        }
+        SetofOptions: {
+          from: "*"
+          to: "announcements"
+          isOneToOne: true
+          isSetofReturn: false
+        }
       }
       save_attendance: {
         Args: {

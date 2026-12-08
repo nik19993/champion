@@ -33,6 +33,7 @@ const coachPlayersUrl = new URL("../components/coach/coach-players.tsx", import.
 const coachMethodologyUrl = new URL("../components/coach/coach-methodology.tsx", import.meta.url);
 const coachInventoryUrl = new URL("../components/coach/coach-inventory.tsx", import.meta.url);
 const managementUrl = new URL("../components/admin/admin-management.tsx", import.meta.url);
+const readManagementSource = async () => (await Promise.all([managementUrl, new URL("../components/admin/announcement-management.tsx", import.meta.url), new URL("../components/common/group-assignment-picker.tsx", import.meta.url)].map(url => readFile(url, "utf8")))).join("\n");
 const workspaceUiUrl = new URL("../components/common/workspace-ui.tsx", import.meta.url);
 const adminPlanUrl = new URL("../components/admin/admin-plan.tsx", import.meta.url);
 const adminGroupsUrl = new URL("../components/admin/admin-groups.tsx", import.meta.url);
@@ -122,7 +123,7 @@ test("U16 and U17 are supported across schema, controls and imports", async () =
   const [migration, ages, management, importer] = await Promise.all([
     readFile(ageExtensionMigrationUrl, "utf8"),
     readFile(ageGroupsDomainUrl, "utf8"),
-    readFile(managementUrl, "utf8"),
+    readManagementSource(),
     readFile(importManagementUrl, "utf8"),
   ]);
   for (const code of ["U16A", "U16B", "U17A", "U17B"]) {
@@ -196,7 +197,7 @@ test("phone workflows preserve drafts and expose clear synchronization and save 
 test("player history is titled achievements and existing venues are editable", async () => {
   const [monthlyStar, management] = await Promise.all([
     readFile(monthlyStarUiUrl, "utf8"),
-    readFile(managementUrl, "utf8"),
+    readManagementSource(),
   ]);
   const history = monthlyStar.slice(monthlyStar.indexOf("export function PlayerAchievementBehavior"), monthlyStar.indexOf("export function MonthlyStarGroupPanel"));
   assert.match(history, /<h3>Досягнення<\/h3>/);
@@ -233,7 +234,7 @@ test("goalkeeper groups remain assignable without a false age", async () => {
   const [sql, shell, management, plan] = await Promise.all([
     readFile(goalkeeperMigrationUrl, "utf8"),
     readFile(appShellUrl, "utf8"),
-    readFile(managementUrl, "utf8"),
+    readManagementSource(),
     readFile(coachPlanUrl, "utf8"),
   ]);
   assert.match(sql, /group_kind text not null default 'age'/i);
@@ -428,7 +429,7 @@ test("inventory permissions remain independent", async () => {
 });
 
 test("management starts with announcements then users and passwords and keeps every section closed", async () => {
-  const source = await readFile(managementUrl, "utf8");
+  const source = await readManagementSource();
   const announcements = source.indexOf('title="Оголошення тренерам"');
   const users = source.indexOf('title="Користувачі й паролі"');
   const inventory = source.indexOf('title="Інвентар"');
@@ -440,7 +441,7 @@ test("management starts with announcements then users and passwords and keeps ev
 
 test("announcement management and active workspace position survive routine navigation", async () => {
   const [management, shell, authGate, workspaceUi, styles] = await Promise.all([
-    readFile(managementUrl, "utf8"),
+    readManagementSource(),
     readFile(appShellUrl, "utf8"),
     readFile(authGateUrl, "utf8"),
     readFile(workspaceUiUrl, "utf8"),
@@ -448,8 +449,8 @@ test("announcement management and active workspace position survive routine navi
   ]);
   assert.match(management, /Редагувати/);
   assert.match(management, /Видалити оголошення\?/);
-  assert.match(management, /from\("announcements"\)\.update/);
-  assert.match(management, /from\("announcements"\)\.delete/);
+  assert.match(management, /rpc\(['"]save_announcement['"]/);
+  assert.match(management, /from\(['"]announcements['"]\)\.delete/);
   assert.match(shell, /champion:active-view:/);
   assert.match(authGate, /readyUserId\.current === session\.user\.id/);
   assert.match(workspaceUi, /scrollIntoView\(\{ behavior: "smooth", block: "start" \}\)/);
@@ -523,7 +524,7 @@ test("corrected draft conflicts never remain in the administrator plan", async (
 test("administrator groups remain visible without players and use explicit coach relations", async () => {
   const [groups, management, inventory] = await Promise.all([
     readFile(adminGroupsUrl, "utf8"),
-    Promise.all([readFile(managementUrl, "utf8"), readFile(new URL("../lib/supabase/admin-coach-assignment.ts", import.meta.url), "utf8")]).then((sources) => sources.join("\n")),
+    Promise.all([readManagementSource(), readFile(new URL("../lib/supabase/admin-coach-assignment.ts", import.meta.url), "utf8")]).then((sources) => sources.join("\n")),
     readFile(adminInventoryUrl, "utf8"),
   ]);
   assert.match(groups, /setMetrics\(emptyMetrics\)/);
@@ -585,7 +586,7 @@ test("administrator can export only debtors for one group or all groups", async 
 });
 
 test("administrator user cards are compact and expand only on request", async () => {
-  const source = await readFile(managementUrl, "utf8");
+  const source = await readManagementSource();
   assert.match(source, /useState<string \| null>\(null\)/);
   assert.match(source, /className="user-summary-button"/);
   assert.match(source, /aria-expanded=\{expanded\}/);
@@ -619,7 +620,7 @@ test("uniform workflow uses checked orders and separates procurement from fulfil
   assert.match(coach, /rpc\('save_uniform_order'/);
   assert.match(admin, /Позиція форми/);
   assert.match(admin, /Нова позиція/);
-  assert.match(admin, /rpc\("manage_uniform_order"/);
+  assert.match(admin, /rpc\("manage_uniform_order_v2"/);
   assert.match(domain, /order\.status !== 'requested'/);
   assert.match(sql, /revoke insert,update,delete on public\.uniform_requests/);
   assert.match(sql, /UNIFORM_FORM_UPDATED/);
@@ -755,7 +756,7 @@ test("universal Excel and Word import templates are bundled", async () => {
 test("goalkeeper announcements and general methodology sections have group-safe access", async () => {
   const [sql, management, methodology] = await Promise.all([
     readFile(libraryMigrationUrl, "utf8"),
-    readFile(managementUrl, "utf8"),
+    readManagementSource(),
     readFile(coachMethodologyUrl, "utf8"),
   ]);
   assert.match(sql, /target_type in \('all', 'coach', 'age', 'group'\)/i);
@@ -1051,7 +1052,7 @@ test("coach deletion is server-only, keeps history and queues future reassignmen
   const [sql, edge, management, plan] = await Promise.all([
     readFile(coachDeletionMigrationUrl, "utf8"),
     readFile(adminUsersFunctionUrl, "utf8"),
-    Promise.all([readFile(managementUrl, "utf8"), readFile(new URL("../lib/supabase/admin-coach-assignment.ts", import.meta.url), "utf8")]).then((sources) => sources.join("\n")),
+    Promise.all([readManagementSource(), readFile(new URL("../lib/supabase/admin-coach-assignment.ts", import.meta.url), "utf8")]).then((sources) => sources.join("\n")),
     readFile(adminPlanUrl, "utf8"),
   ]);
   assert.match(sql, /drop constraint if exists profiles_id_fkey/i);
@@ -1103,7 +1104,7 @@ test("staff session keeps a workday default and a short shared-device mode", asy
 
 test("administrator user creation refreshes MFA and validates a generated temporary password", async () => {
   const [management, edge] = await Promise.all([
-    readFile(managementUrl, "utf8"),
+    readManagementSource(),
     readFile(adminUsersFunctionUrl, "utf8"),
   ]);
   assert.match(management, /auth\.refreshSession\(\)/);

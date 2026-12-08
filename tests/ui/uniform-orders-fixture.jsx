@@ -10,6 +10,7 @@ const players=[{id:'player-a',full_name:'Тестовий Гравець',last_n
 const sizes=['3XS','XXS','XS','S','M','L'];
 const data=[['Ігрова футболка',740,['Жовтий','Чорний'],'match-shirt'],['Шорти',450,['Чорний','Жовтий'],'shorts'],['Гетри',260,['Жовтий','Чорний'],'socks'],['Футболка ХБ',300,['Жовтий'],'cotton-shirt'],['Вітрівка',750,['Чорний'],'windbreaker'],['Тренувальний костюм',1450,['Чорний'],'training-suit'],['Вихідний костюм',1800,['Жовто-чорний'],'travel-suit'],['Рюкзак',1000,['Чорний'],'backpack']];
 const catalog=data.map(([name,unit_price,colors,image_key],i)=>({id:`catalog-${i}`,name,unit_price,colors,image_key,sizes:i===7?['Єдиний розмір']:sizes,is_active:true,supports_number:i===0||i===3,supports_surname:i===0,number_print_price:null,surname_print_price:100,sort_order:i,updated_at:'2026-12-01T10:00:00.000Z'}));
+for(const [key,name,sizes] of [['cyclone','Cyclone grip',['7','8','9','10']],['first','First grip',['7','8','9','10']],['prime','Prime grip',['8','9','10']],['wildsave','WILDSAVE',['5','6']]])catalog.push({id:'gloves-'+key,name:'GK SAVE '+name,category:'goalkeeper',image_key:'gloves-'+key,sizes,colors:['Білий / жовтий / чорний'],unit_price:null,is_active:true,supports_number:false,supports_surname:false,surname_print_price:0,number_print_price:null,sort_order:210,updated_at:'2026-12-01T10:00:00.000Z'});
 const qa={db:JSON.parse(localStorage.getItem('uniform-qa-db')??'null')??{uniform_requests:[],uniform_catalog_items:catalog},calls:[],mode:null,sequence:Date.now()};
 window.uniformQa=qa;
 const persist=()=>localStorage.setItem('uniform-qa-db',JSON.stringify(qa.db));
@@ -52,9 +53,10 @@ const client={from:table=>new Query(table),rpc(name,args){return {abortSignal(){
   if(!order){order={id:crypto.randomUUID(),player_id:args.p_player_id,created_at:now(),creation_operation_id:args.p_operation_id};orders.push(order);}
   order.uniform_request_items=args.p_items.map(item=>{const c=catalog.find(c=>c.id===item.catalog_item_id);return {id:item.item_id??crypto.randomUUID(),...item,item_name:c.name,unit_price:c.unit_price,number_print_price:item.print_number==null?0:c.number_print_price,surname_print_price:item.surname_print?c.surname_print_price:0,uniform_catalog_items:c};});
   Object.assign(order,{status:args.p_submit?'requested':'not_ordered',updated_at:now(),last_operation_id:args.p_operation_id});
- }else if(name==='manage_uniform_order'){
+ }else if(name==='manage_uniform_order'||name==='manage_uniform_order_v2'){
   order=orders.find(r=>r.id===args.p_order_id);
   if(order.updated_at!==args.p_expected_updated_at)return {data:null,error:{message:'UNIFORM_ORDER_CHANGED'}};
+  for(const quote of args.p_item_prices??[]){order.uniform_request_items.find(i=>i.id===quote.item_id).unit_price=quote.price;}
   for(const quote of args.p_number_prices){const line=order.uniform_request_items.find(i=>i.id===quote.item_id);line.number_print_price=quote.price;}
   Object.assign(order,{status:args.p_status,admin_note:args.p_note,updated_at:now(),last_operation_id:args.p_operation_id,issued_at:args.p_status==='issued'?now():null});
  }else throw new Error('Unexpected RPC');

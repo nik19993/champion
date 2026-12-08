@@ -1479,3 +1479,24 @@ input, select, textarea { min-width: 0; max-width: 100%; }
 .player-uniform-none { color: var(--muted); }
 .uniform-card-heading .uniform-product-art, .uniform-catalog-entry .uniform-product-art { justify-self: center; }
 .uniform-catalog-entry .uniform-product-art { --uniform-art-max-height: 110px; }
+
+/* Announcements remain first in the coach plan, with a distinct red tint. */
+.announcement-card { color: #7f1d1d; border: 1px solid #fecaca; border-left: 4px solid #dc2626; background: #fff1f2; box-shadow: 0 4px 16px rgba(127,29,29,.06); }
+.announcement-card p, .announcement-card small { color: #572323; }
+.announcement-badge { display: block; font-weight: 800; font-size: .85rem; color: #991b1b; }
+.announcement-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; }
+.announcement-card .announcement-text { margin: 10px 0; font-size: 1rem; }
+.announcement-confirmed { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; font-size: .85rem; }
+.announcement-fields { display: grid; gap: 14px; min-width: 0; border: 0; margin: 0; padding: 0; }
+.announcement-history-list { display: grid; gap: 12px; min-width: 0; }
+.announcement-admin-card { min-width: 0; }
+.announcement-admin-card .row-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.announcement-recipients { border-top: 1px solid var(--line); padding-top: 12px; }
+.announcement-recipients summary { cursor: pointer; overflow-wrap: anywhere; }
+.announcement-recipient-columns { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px; }
+.announcement-recipient-columns h4 { margin-bottom: 8px; }
+.announcement-recipient-columns ul { padding-left: 18px; }
+.announcement-recipient-columns li { margin-bottom: 8px; overflow-wrap: anywhere; }
+.announcement-recipient-columns small { display: block; color: var(--muted); }
+.uniform-glove-art { width: 100%; background-color: #fff; }
+@media (max-width: 560px) { .announcement-recipient-columns { grid-template-columns: 1fr; gap: 4px; } }

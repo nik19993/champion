@@ -307,6 +307,7 @@ export interface UniformCatalogItem {
   number_print_price?: number | null;
   surname_print_price?: number;
   updated_at?: string;
+  category?: 'general' | 'goalkeeper';
 }
 
 export interface UniformRequest {

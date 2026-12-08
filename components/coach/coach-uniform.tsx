@@ -3,10 +3,10 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
-import { EmptyState, LoadingState, Pill, StatusMessage } from '@/components/common/workspace-ui';
+import { EmptyState, LoadingState, Pill, StatusMessage, Tabs } from '@/components/common/workspace-ui';
 import { UniformItemDetails, UniformProductImage } from '@/components/common/uniform-product';
 import { clearDraft, draftKey, readDraft, writeDraft } from '@/lib/offline/drafts';
-import { draftUniformItems, money, orderDraftLines, uniformError, validateUniformDraft, type UniformLineDraft } from '@/lib/domain/uniform';
+import { draftUniformItems, money, orderDraftLines, uniformCategory, uniformError, validateUniformDraft, UNIFORM_CATEGORIES, type UniformCategory, type UniformLineDraft } from '@/lib/domain/uniform';
 import type { Player, Profile, UniformCatalogItem } from '@/lib/domain/types';
 import { UNIFORM_STATUS_LABELS } from '@/lib/domain/format';
 import { loadUniformOrders, reloadUniformOrder, UNIFORM_CATALOG_SELECT, type UniformOrder } from '@/lib/supabase/uniform';
@@ -53,6 +53,7 @@ function UniformOrderForm({ client, profile, player, catalog, order, onSaved, on
 }) {
   const initial = useMemo(() => orderDraftLines(order?.uniform_request_items ?? []), [order?.uniform_request_items]);
   const [lines, setLines] = useState<UniformLineDraft[]>(initial);
+  const [category, setCategory] = useState<UniformCategory>('general');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
@@ -105,11 +106,12 @@ function UniformOrderForm({ client, profile, player, catalog, order, onSaved, on
 
   if (locked) return <div className="panel-section"><Pill tone="warning">{UNIFORM_STATUS_LABELS.preparing}</Pill><p>Адміністратор уже опрацьовує це замовлення. Зміни узгодьте з ним.</p><UniformItemDetails items={order?.uniform_request_items ?? []} />{order?.admin_note && <p><b>Коментар адміністратора:</b> {order.admin_note}</p>}</div>;
   const selectedItems = draftUniformItems(lines, catalog, order?.uniform_request_items ?? []);
-  const visible = catalog.filter(entry => entry.is_active || lines.some(line => line.catalogId === entry.id));
+  const visible = catalog.filter(entry => uniformCategory(entry) === category && (entry.is_active || lines.some(line => line.catalogId === entry.id)));
   return <form className="uniform-order-form" onSubmit={event => { event.preventDefault(); void save(true); }}>
     {order && <Pill tone={order.status === 'requested' ? 'warning' : 'neutral'}>{UNIFORM_STATUS_LABELS[order.status]}</Pill>}
     {restored && <StatusMessage kind="warning">Відновлено незбережену чернетку цього замовлення.</StatusMessage>}
     {oldDraft && <StatusMessage kind="warning">На сервері вже є новіші дані. Перегляньте їх перед відновленням своєї чернетки. <button type="button" className="text-action" onClick={() => { setLines(oldDraft.lines); setOldDraft(null); setRestored(true); }}>Відновити мою чернетку</button> <button type="button" className="text-action" onClick={() => { clearDraft(storageKey); setOldDraft(null); }}>Прибрати чернетку</button></StatusMessage>}
+    <Tabs label="Каталоги екіпірування" value={category} onChange={setCategory} items={UNIFORM_CATEGORIES} />
     <div className="uniform-shop-grid">{visible.map(entry => {
       const chosen = lines.filter(line => line.catalogId === entry.id);
       return <article className={`uniform-product-card${chosen.length ? ' selected' : ''}${!entry.is_active ? ' retired' : ''}`} key={entry.id}>

@@ -1,7 +1,15 @@
 import type { UniformCatalogItem, UniformRequest, UniformRequestItem, UniformStatus } from './types.ts';
 
 export const UNIFORM_SIZES = ['3XS', 'XXS', 'XS', 'S', 'M', 'L'];
-export const UNIFORM_IMAGE_KEYS = ['match-shirt', 'shorts', 'socks', 'cotton-shirt', 'windbreaker', 'training-suit', 'travel-suit', 'backpack'];
+export const UNIFORM_IMAGE_KEYS = ['match-shirt', 'shorts', 'socks', 'cotton-shirt', 'windbreaker', 'training-suit', 'travel-suit', 'backpack', 'gloves-cyclone', 'gloves-first', 'gloves-prime', 'gloves-wildsave'];
+export type UniformCategory = 'general' | 'goalkeeper';
+export const UNIFORM_CATEGORIES: Array<{ value: UniformCategory; label: string }> = [
+  { value: 'general', label: 'Клубна форма' }, { value: 'goalkeeper', label: 'Для воротарів' },
+];
+
+export function uniformCategory(item: Pick<UniformCatalogItem, 'category'>): UniformCategory {
+  return item.category === 'goalkeeper' ? 'goalkeeper' : 'general';
+}
 
 export interface UniformLineDraft {
   key: string;
@@ -74,14 +82,15 @@ export function validateUniformDraft(lines: UniformLineDraft[], catalog: Uniform
 }
 
 export function procurementSummary(orders: Pick<UniformRequest, 'status' | 'uniform_request_items'>[], catalogId = 'all') {
-  const map = new Map<string, { key: string; name: string; color: string; size: string; quantity: number; equipment: number }>();
+  const map = new Map<string, { key: string; name: string; color: string; size: string; quantity: number; equipment: number; unknown: boolean }>();
   for (const order of orders) {
     if (order.status !== 'requested') continue;
     for (const item of order.uniform_request_items ?? []) {
       if (catalogId !== 'all' && item.catalog_item_id !== catalogId) continue;
       const key = JSON.stringify([item.catalog_item_id, item.color, item.size]);
-      const row = map.get(key) ?? { key, name: uniformItemName(item), color: item.color ?? '', size: item.size, quantity: 0, equipment: 0 };
+      const row = map.get(key) ?? { key, name: uniformItemName(item), color: item.color ?? '', size: item.size, quantity: 0, equipment: 0, unknown: false };
       row.quantity += item.quantity; row.equipment += (cents(item.unit_price) ?? 0) * item.quantity;
+      row.unknown ||= item.unit_price == null;
       map.set(key, row);
     }
   }
@@ -107,7 +116,7 @@ export function uniformError(error: unknown) {
     UNIFORM_INCOMPLETE_ORDER: 'У заявці бракує речей, кольорів, розмірів або цін.',
     UNIFORM_FORM_UPDATED: 'Форму замовлення оновлено. Оновіть сторінку застосунку.',
     UNIFORM_PERMISSION_DENIED: 'Ця група вам більше не призначена. Оновіть список груп.',
-    UNIFORM_INVALID_PRICE: 'Перевірте ціну нанесення номера.',
+    UNIFORM_INVALID_PRICE: 'Перевірте вказані ціни екіпірування та нанесення.',
     MFA_REQUIRED: 'Потрібне підтвердження захищеного доступу адміністратора.',
   };
   return Object.entries(messages).find(([key]) => code.includes(key))?.[1] ?? 'Збереження не підтверджено. Перевірте з’єднання й повторіть цю саму спробу.';

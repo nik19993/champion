@@ -16,6 +16,7 @@ import { OFFLINE_MESSAGE, useAutomaticRefresh } from "@/lib/browser/use-automati
 import { venueConflictMessage } from "@/lib/supabase/venue-conflict-message";
 import { effectiveVenuePart, eventVenueLabel, isAwayVenue, normalizeVenuePart, VENUE_SELECT, type VenuePart } from "@/lib/domain/venue-booking";
 
+import { CoachAnnouncements } from "@/components/coach/coach-announcements";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { Check, ChevronLeft, ChevronRight, Clock3, FileText, MapPin, Plus, Repeat2, Trash2, Users } from "lucide-react";
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -23,7 +24,7 @@ import { EmptyState, GroupSelect, LoadingState, Modal, Pill, StatusMessage, Tabs
 import { DraftStatus, type DraftState } from "@/components/common/save-feedback";
 import { MonthlyStarThemeBanner } from "@/components/star/monthly-star";
 import { combineKyivDateTime, EVENT_LABELS, formatDate, formatDateTime, formatTime, kyivDateKey, kyivMonthBounds, safeError, toKyivDateInput, toKyivTimeInput } from "@/lib/domain/format";
-import type { Announcement, EventItem, FileAsset, GroupSummary, MethodologyTask, Profile, Venue } from "@/lib/domain/types";
+import type { EventItem, FileAsset, GroupSummary, MethodologyTask, Profile, Venue } from "@/lib/domain/types";
 import { ATTENDANCE_QUEUE_CHANGED_EVENT, enqueueAttendance, persistAttendance, queuedAttendance, type AttendanceQueueItem } from "@/lib/offline/attendance-queue";
 import { clearDraft, draftKey, readDraft, writeDraft } from "@/lib/offline/drafts";
 import { uploadPrivateFile } from "@/lib/supabase/files";
@@ -117,7 +118,7 @@ export function CoachPlan(props: Props) {
   const [tab, setTab] = useState<PlanTab>("plan");
   return <div className="workspace-stack">
     <Tabs items={PLAN_TABS} value={tab} onChange={setTab} label="Розділи плану тренера" />
-    <div hidden={tab !== "plan"}><CoachCalendarPlan {...props} /></div>
+    <div hidden={tab !== "plan"} className="workspace-stack"><CoachAnnouncements key={props.profile.id} client={props.client} /><CoachCalendarPlan {...props} /></div>
     {tab === "schedule" && <ClubWeeklySchedule mode="coach" client={props.client} coachId={props.profile.id} />}
   </div>;
 }
@@ -126,7 +127,6 @@ function CoachCalendarPlan({ client, profile, groups }: Props) {
   const [selectedGroupId, setSelectedGroupId] = useState(groups[0]?.id ?? "");
   const [month, setMonth] = useState(() => startOfMonth(new Date(`${kyivDateKey(new Date())}T12:00:00`)));
   const [events, setEvents] = useState<EventItem[]>([]);
-  const [announcements, setAnnouncements] = useState<Announcement[]>([]);
   const [venues, setVenues] = useState<Venue[]>([]);
   const [tasks, setTasks] = useState<MethodologyTask[]>([]);
   const [loading, setLoading] = useState(true);
@@ -157,22 +157,19 @@ function CoachCalendarPlan({ client, profile, groups }: Props) {
     const tomorrow = new Date(today); tomorrow.setDate(today.getDate() + 2);
     const rangeEnd = new Date(Math.max(selectedEnd.getTime(), tomorrow.getTime()));
     const groupIds = groups.map((group) => group.id);
-    const nowIso = new Date().toISOString();
-    const [eventResult, announcementResult, venueResult, taskResult, queue] = await Promise.all([
+    const [eventResult, venueResult, taskResult, queue] = await Promise.all([
       client.from("events").select("id, group_id, event_type, start_at, duration_minutes, venue_id, venue_part, task_id, coach_id, title, notes, organizational_need, coach_comment, needs_substitute, substitute_coach_id, original_start_at, is_rescheduled, status, groups(code, display_code, cohort_birth_year, season, age, group_kind), venues(name, parent_venue_id), methodology_tasks(title, component, description), attendance_sessions(id, completed_at, server_version), training_register_completions(completed_at, completed_by, attendance_version, present_count, player_count, card_count, club_card_count)").in("group_id", groupIds).gte("start_at", rangeStart.toISOString()).lt("start_at", rangeEnd.toISOString()).neq("status", "cancelled").order("start_at"),
-      client.from("announcements").select("id, title, body, starts_at, ends_at, require_acknowledgement, announcement_reads(read_at)").eq("is_active", true).lte("starts_at", nowIso).or(`ends_at.is.null,ends_at.gte.${nowIso}`).order("starts_at", { ascending: false }),
       client.from("venues").select(VENUE_SELECT).eq("is_active", true).order("name"),
       client.from("methodology_tasks").select(TASK_SELECT).eq("is_active", true).order("sort_order"),
       queuedAttendance(profile.id).catch(() => null),
     ]);
     if (request !== calendarRequest.current) return;
     setLoading(false);
-    if (eventResult.error || announcementResult.error || venueResult.error || taskResult.error) {
+    if (eventResult.error || venueResult.error || taskResult.error) {
       setError("Не вдалося завантажити план. Перевірте з’єднання і повторіть.");
       return;
     }
     setEvents(((eventResult.data ?? []) as unknown as EventItem[]).map((event) => ({ ...event, attendance_sync: queue === null ? "unknown" : queue.some((item) => item.eventId === event.id) ? "pending" : "synced" })));
-    setAnnouncements((announcementResult.data ?? []) as unknown as Announcement[]);
     setVenues((venueResult.data ?? []) as Venue[]);
     setTasks((taskResult.data ?? []) as MethodologyTask[]);
   }, [client, groups, month, profile.id]);
@@ -205,10 +202,6 @@ function CoachCalendarPlan({ client, profile, groups }: Props) {
     void load(true);
   }
 
-  async function acknowledge(id: string) {
-    const result = await client.from("announcement_reads").upsert({ announcement_id: id, profile_id: profile.id, read_at: new Date().toISOString() }, { onConflict: "announcement_id,profile_id" });
-    if (!result.error) setAnnouncements((items) => items.map((item) => item.id === id ? { ...item, announcement_reads: [{ read_at: new Date().toISOString() }] } : item));
-  }
 
   if (loading) return online ? <LoadingState label="Завантажуємо план…" /> : <p className="muted" role="status">{OFFLINE_MESSAGE}</p>;
   if (!groups.length) return <EmptyState title="Команди ще не призначені">Адміністратор має призначити вам щонайменше одну команду.</EmptyState>;
@@ -217,7 +210,6 @@ function CoachCalendarPlan({ client, profile, groups }: Props) {
     {!online ? <p className="muted" role="status">{OFFLINE_MESSAGE}</p> : error && <StatusMessage kind="error">{error}</StatusMessage>}
     {notice && <StatusMessage kind={notice.startsWith("Очікує синхронізації") ? "warning" : "success"}>{notice}</StatusMessage>}
     <MonthlyStarThemeBanner client={client} />
-    {announcements.length > 0 && <section className="announcement-list" aria-label="Оголошення адміністратора">{announcements.map((announcement) => <article key={announcement.id} className="announcement-card"><div><Pill tone="plum">Оголошення</Pill><h2>{announcement.title}</h2><p>{announcement.body}</p>{announcement.ends_at && <small>До {formatDate(announcement.ends_at)}</small>}</div>{announcement.require_acknowledgement && !(announcement.announcement_reads ?? []).length && <button type="button" className="secondary-action" onClick={() => void acknowledge(announcement.id)}><Check size={17} />Ознайомився</button>}</article>)}</section>}
 
     <section className="panel-section"><div className="section-title-row"><div><p className="eyebrow">Усі закріплені команди</p><h2>Сьогодні</h2></div><Pill tone="teal">{todayEvents.length} подій</Pill></div>{todayEvents.length ? <div className="event-card-grid">{todayEvents.map((event) => <EventCard event={event} key={event.id} onOpen={() => setEventMode({ kind: "view", event })} />)}</div> : <EmptyState title="Сьогодні подій немає" />}</section>
 
@@ -339,7 +331,7 @@ function EventEditor({ client, profile, groups, initialGroupId, event, isCreatin
     setOtherNeed(value.otherNeed);
     setComment(value.comment);
     setNeedsSubstitute(value.needsSubstitute);
-  }, [groups, creating, setGroupId, setEventType, setDate, setTime, setDuration, setVenueId, setTaskId, setTitle, setNotes, setSelectedNeeds, setOtherNeed, setComment, setNeedsSubstitute]);
+  }, [groups, creating, setGroupId, setEventType, setDate, setTime, setDuration, setVenueId, setVenuePart, setTaskId, setTitle, setNotes, setSelectedNeeds, setOtherNeed, setComment, setNeedsSubstitute]);
 
   const restoredDraftKey = useRef<string | null>(null);
   useEffect(() => {
