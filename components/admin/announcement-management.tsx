@@ -106,7 +106,7 @@ export function AnnouncementManagement({ client, groups }: { client: SupabaseCli
 }
 
 function AnnouncementRecipients({ client, announcement }: { client: SupabaseClient; announcement: AnnouncementRow }) {
-  const [open, setOpen] = useState(false), [rows, setRows] = useState<Recipient[] | null>(null), [error, setError] = useState('');
+  const [rows, setRows] = useState<Recipient[] | null>(null), [error, setError] = useState('');
   const sequence = useRef(0);
   const load = useCallback(async () => {
     const current = ++sequence.current;
@@ -116,14 +116,13 @@ function AnnouncementRecipients({ client, announcement }: { client: SupabaseClie
       if (current === sequence.current) { setRows(result.data as Recipient[]); setError(''); }
     } catch { if (current === sequence.current) setError('Не вдалося перевірити ознайомлення.'); }
   }, [client,announcement.id]);
-  useAutomaticRefresh(load,open);
-  useEffect(() => { if (open) { setRows(null); void load(); } }, [open,load,announcement.updated_at]);
+  useAutomaticRefresh(load);
+  useEffect(() => { const requests = sequence; setRows(null); void load(); return () => { requests.current++; }; }, [load,announcement.updated_at]);
   const read = rows?.filter(row => row.read_at), pending = rows?.filter(row => !row.read_at);
-  return <details className="announcement-recipients" open={open} onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary>Ознайомлення тренерів{rows && !error ? ` · підтвердили ${read!.length} · не підтвердили ${pending!.length}` : ''}</summary>
-    {open && <div>{error ? <StatusMessage kind="error">{error}</StatusMessage> : rows === null ? <LoadingState label="Перевіряємо ознайомлення…" /> : <div className="announcement-recipient-columns">
+  return <section className="announcement-recipients" aria-label="Ознайомлення тренерів">
+    <div>{error ? <StatusMessage kind="error">{error}</StatusMessage> : rows === null ? <LoadingState label="Перевіряємо ознайомлення…" /> : <div className="announcement-recipient-columns">
       <div><h4>Не підтвердили ознайомлення — {pending!.length}</h4>{pending!.length ? <ul>{pending!.map(row => <li key={row.profile_id}>{row.full_name}</li>)}</ul> : <p>Усі адресати підтвердили ознайомлення.</p>}</div>
       <div><h4>Ознайомилися — {read!.length}</h4>{read!.length ? <ul>{read!.map(row => <li key={row.profile_id}>{row.full_name}<small>{formatDateTime(row.read_at!)}</small></li>)}</ul> : <p>Підтверджень ще немає.</p>}</div>
-    </div>}<button type="button" className="text-action" onClick={() => void load()}><RefreshCw size={15} aria-hidden="true" />Оновити ознайомлення</button></div>}
-  </details>;
+    </div>}<button type="button" className="text-action" onClick={() => void load()}><RefreshCw size={15} aria-hidden="true" />Оновити ознайомлення</button></div>
+  </section>;
 }

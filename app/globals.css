@@ -1481,8 +1481,9 @@ input, select, textarea { min-width: 0; max-width: 100%; }
 .uniform-catalog-entry .uniform-product-art { --uniform-art-max-height: 110px; }
 
 /* Announcements remain first in the coach plan, with a distinct red tint. */
-.announcement-card { color: #7f1d1d; border: 1px solid #fecaca; border-left: 4px solid #dc2626; background: #fff1f2; box-shadow: 0 4px 16px rgba(127,29,29,.06); }
-.announcement-card p, .announcement-card small { color: #572323; }
+.workspace-stack[hidden] { display: none; }
+.announcement-list > .announcement-card { color: #7f1d1d; border: 1px solid #fecaca; border-left: 4px solid #dc2626; background: #fff1f2; box-shadow: 0 4px 16px rgba(127,29,29,.06); }
+.announcement-list .announcement-card p, .announcement-list .announcement-card small { color: #572323; }
 .announcement-badge { display: block; font-weight: 800; font-size: .85rem; color: #991b1b; }
 .announcement-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; }
 .announcement-card .announcement-text { margin: 10px 0; font-size: 1rem; }

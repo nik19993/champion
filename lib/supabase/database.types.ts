@@ -1482,6 +1482,7 @@ export type Database = {
           id: string
           school_number: number
           sort_order: number
+          updated_at: string
           weekly_slots: NonNullable<Json>
         }
         ComputedFields: never
@@ -1491,6 +1492,7 @@ export type Database = {
           id: string
           school_number: number
           sort_order?: number
+          updated_at?: string
           weekly_slots: NonNullable<Json>
         }
         Update: {
@@ -1499,6 +1501,7 @@ export type Database = {
           id?: string
           school_number?: number
           sort_order?: number
+          updated_at?: string
           weekly_slots?: NonNullable<Json>
         }
         Relationships: []
@@ -3634,6 +3637,10 @@ export type Database = {
           p_size_bytes: number
         }
         Returns: string
+      }
+      remove_location_schedule_entry: {
+        Args: { p_expected_updated_at: string; p_id: string }
+        Returns: Json
       }
       replace_content_import: {
         Args: { p_expected_rows: Json; p_job_id: string }

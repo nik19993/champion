@@ -12,6 +12,7 @@ import { UNIFORM_STATUS_LABELS } from '@/lib/domain/format';
 import { loadUniformOrders, reloadUniformOrder, UNIFORM_CATALOG_SELECT, type UniformOrder } from '@/lib/supabase/uniform';
 
 export function CoachUniform({ client, profile, players }: { client: SupabaseClient; profile: Profile; players: Player[] }) {
+  const [category, setCategory] = useState<UniformCategory>('general');
   const [catalog, setCatalog] = useState<UniformCatalogItem[]>([]);
   const [orders, setOrders] = useState<UniformOrder[]>([]);
   const [playerId, setPlayerId] = useState(players[0]?.id ?? '');
@@ -35,25 +36,25 @@ export function CoachUniform({ client, profile, players }: { client: SupabaseCli
   const history = orders.filter(row => row.player_id === playerId && row.status === 'issued');
   return <section className="uniform-coach-page">
     <div className="section-title-row"><div><p className="eyebrow">Екіпірування клубу</p><h2>Замовлення форми</h2></div><Pill tone="plum">{orders.filter(order => order.status === 'requested').length} до замовлення</Pill></div>
+    <Tabs label="Каталоги екіпірування" value={category} onChange={setCategory} items={UNIFORM_CATEGORIES} />
     {notice && <StatusMessage kind="success">{notice}</StatusMessage>}
     <label className="uniform-player-picker"><span>Гравець для замовлення</span><select value={playerId} onChange={event => { setPlayerId(event.target.value); setNotice(null); }}>{players.map(row => <option key={row.id} value={row.id}>{row.full_name}</option>)}</select></label>
-    {loading ? <LoadingState /> : error ? <><StatusMessage kind="error">{error}</StatusMessage><button className="secondary-action" onClick={() => void load()}>Повторити завантаження</button></> : player ? <UniformOrderForm key={`${player.id}:${activeOrder?.id ?? 'new'}:${activeOrder?.updated_at ?? ''}`} client={client} profile={profile} player={player} catalog={catalog} order={activeOrder} onReload={load} onSaved={(saved, submitted) => {
+    {loading ? <LoadingState /> : error ? <><StatusMessage kind="error">{error}</StatusMessage><button className="secondary-action" onClick={() => void load()}>Повторити завантаження</button></> : player ? <UniformOrderForm key={`${player.id}:${activeOrder?.id ?? 'new'}:${activeOrder?.updated_at ?? ''}`} client={client} profile={profile} player={player} catalog={catalog} category={category} order={activeOrder} onReload={load} onSaved={(saved, submitted) => {
       setOrders(previous => [saved, ...previous.filter(row => row.id !== saved.id)]);
       setNotice(submitted ? 'Заявку надіслано адміністратору. Її можна редагувати, доки не почалася підготовка.' : 'Чернетку збережено. Вона не потрапляє до закупівлі.');
-    }} /> : <EmptyState title="Гравців у групі немає" />}
+    }} /> : <><EmptyState title="Гравців у групі немає" /><UniformCatalogPreview catalog={catalog} category={category} /></>}
     {history.length > 0 && <details className="uniform-history"><summary>Раніше видане екіпірування ({history.length})</summary>{history.map(order => <article className="panel-section" key={order.id}><b>{order.issued_at ? new Date(order.issued_at).toLocaleDateString('uk-UA', { timeZone: 'Europe/Kyiv' }) : 'Видано'}</b><UniformItemDetails items={order.uniform_request_items ?? []} /></article>)}</details>}
   </section>;
 }
 
 interface LocalOrderDraft { lines: UniformLineDraft[]; baseVersion: string | null; }
 
-function UniformOrderForm({ client, profile, player, catalog, order, onSaved, onReload }: {
-  client: SupabaseClient; profile: Profile; player: Player; catalog: UniformCatalogItem[]; order?: UniformOrder;
+function UniformOrderForm({ client, profile, player, catalog, category, order, onSaved, onReload }: {
+  client: SupabaseClient; profile: Profile; player: Player; catalog: UniformCatalogItem[]; category: UniformCategory; order?: UniformOrder;
   onSaved: (order: UniformOrder, submitted: boolean) => void; onReload: () => Promise<void>;
 }) {
   const initial = useMemo(() => orderDraftLines(order?.uniform_request_items ?? []), [order?.uniform_request_items]);
   const [lines, setLines] = useState<UniformLineDraft[]>(initial);
-  const [category, setCategory] = useState<UniformCategory>('general');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
@@ -104,14 +105,13 @@ function UniformOrderForm({ client, profile, player, catalog, order, onSaved, on
     finally { inFlight.current = false; setBusy(false); }
   }
 
-  if (locked) return <div className="panel-section"><Pill tone="warning">{UNIFORM_STATUS_LABELS.preparing}</Pill><p>Адміністратор уже опрацьовує це замовлення. Зміни узгодьте з ним.</p><UniformItemDetails items={order?.uniform_request_items ?? []} />{order?.admin_note && <p><b>Коментар адміністратора:</b> {order.admin_note}</p>}</div>;
+  if (locked) return <><UniformCatalogPreview catalog={catalog} category={category} /><div className="panel-section"><Pill tone="warning">{UNIFORM_STATUS_LABELS.preparing}</Pill><p>Адміністратор уже опрацьовує це замовлення. Зміни узгодьте з ним.</p><UniformItemDetails items={order?.uniform_request_items ?? []} />{order?.admin_note && <p><b>Коментар адміністратора:</b> {order.admin_note}</p>}</div></>;
   const selectedItems = draftUniformItems(lines, catalog, order?.uniform_request_items ?? []);
   const visible = catalog.filter(entry => uniformCategory(entry) === category && (entry.is_active || lines.some(line => line.catalogId === entry.id)));
   return <form className="uniform-order-form" onSubmit={event => { event.preventDefault(); void save(true); }}>
     {order && <Pill tone={order.status === 'requested' ? 'warning' : 'neutral'}>{UNIFORM_STATUS_LABELS[order.status]}</Pill>}
     {restored && <StatusMessage kind="warning">Відновлено незбережену чернетку цього замовлення.</StatusMessage>}
     {oldDraft && <StatusMessage kind="warning">На сервері вже є новіші дані. Перегляньте їх перед відновленням своєї чернетки. <button type="button" className="text-action" onClick={() => { setLines(oldDraft.lines); setOldDraft(null); setRestored(true); }}>Відновити мою чернетку</button> <button type="button" className="text-action" onClick={() => { clearDraft(storageKey); setOldDraft(null); }}>Прибрати чернетку</button></StatusMessage>}
-    <Tabs label="Каталоги екіпірування" value={category} onChange={setCategory} items={UNIFORM_CATEGORIES} />
     <div className="uniform-shop-grid">{visible.map(entry => {
       const chosen = lines.filter(line => line.catalogId === entry.id);
       return <article className={`uniform-product-card${chosen.length ? ' selected' : ''}${!entry.is_active ? ' retired' : ''}`} key={entry.id}>
@@ -134,4 +134,12 @@ function UniformOrderForm({ client, profile, player, catalog, order, onSaved, on
       {order?.admin_note && <p><b>Коментар адміністратора:</b> {order.admin_note}</p>}
     </section>
   </form>;
+}
+
+// Keep catalogue photos visible even when there is no eligible player or an order is locked.
+function UniformCatalogPreview({ catalog, category }: { catalog: UniformCatalogItem[]; category: UniformCategory }) {
+  const items = catalog.filter(entry => entry.is_active && uniformCategory(entry) === category);
+  return <div className="uniform-shop-grid">{items.map(entry => <article className="uniform-product-card" key={entry.id}>
+    <div className="uniform-card-heading"><UniformProductImage imageKey={entry.image_key} color={entry.colors?.[0]} name={entry.name} /><div><h3>{entry.name}</h3><strong className="uniform-unit-price">{money(entry.unit_price)}</strong><small>{entry.colors?.join(' / ')}</small><p>Розміри: {entry.sizes.join(', ')}</p></div></div>
+  </article>)}</div>;
 }

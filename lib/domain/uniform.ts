@@ -4,7 +4,7 @@ export const UNIFORM_SIZES = ['3XS', 'XXS', 'XS', 'S', 'M', 'L'];
 export const UNIFORM_IMAGE_KEYS = ['match-shirt', 'shorts', 'socks', 'cotton-shirt', 'windbreaker', 'training-suit', 'travel-suit', 'backpack', 'gloves-cyclone', 'gloves-first', 'gloves-prime', 'gloves-wildsave'];
 export type UniformCategory = 'general' | 'goalkeeper';
 export const UNIFORM_CATEGORIES: Array<{ value: UniformCategory; label: string }> = [
-  { value: 'general', label: 'Клубна форма' }, { value: 'goalkeeper', label: 'Для воротарів' },
+  { value: 'general', label: 'Для польових гравців' }, { value: 'goalkeeper', label: 'Для воротарів' },
 ];
 
 export function uniformCategory(item: Pick<UniformCatalogItem, 'category'>): UniformCategory {
