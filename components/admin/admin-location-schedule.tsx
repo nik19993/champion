@@ -3,8 +3,9 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { useCallback, useEffect, useState } from "react";
 import { EmptyState, LoadingState, StatusMessage } from "@/components/common/workspace-ui";
-import { slotTime } from "@/lib/domain/club-weekly-schedule";
-import styles from "./admin-location-schedule.module.css";
+import { WEEKDAYS, slotTime } from "@/lib/domain/club-weekly-schedule";
+import styles from "@/components/common/club-weekly-schedule.module.css";
+import locationStyles from "./admin-location-schedule.module.css";
 
 type LocationSlot = { weekday: number; start_time: string; end_time: string | null };
 type LocationEntry = {
@@ -15,26 +16,24 @@ type LocationEntry = {
   weekly_slots: LocationSlot[];
 };
 
-const WEEKDAY_LABELS = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Нд"];
-
-function weekLabels(slots: LocationSlot[]) {
-  const timesByDay = new Map<number, string[]>();
-  for (const slot of slots) {
-    const start = slotTime(slot.start_time);
-    const time = slot.end_time ? `${start}–${slotTime(slot.end_time)}` : start;
-    const times = timesByDay.get(slot.weekday) ?? [];
-    times.push(time);
-    timesByDay.set(slot.weekday, times);
-  }
-
-  const daysByTime = new Map<string, string[]>();
-  for (const [day, times] of [...timesByDay].sort(([a], [b]) => a - b)) {
-    const key = times.sort().join(", ");
-    const days = daysByTime.get(key) ?? [];
-    days.push(WEEKDAY_LABELS[day - 1]);
-    daysByTime.set(key, days);
-  }
-  return [...daysByTime].map(([times, days]) => `${days.join(", ")} — ${times}`);
+function scheduleDays(entries: LocationEntry[]) {
+  return WEEKDAYS.flatMap((label, index) => {
+    const weekday = index + 1;
+    const rows = entries.flatMap((entry) => entry.weekly_slots
+      .filter((slot) => slot.weekday === weekday)
+      .map((slot, slotIndex) => ({ ...entry, ...slot, key: `${entry.id}-${slotIndex}` })))
+      .sort((a, b) => a.school_number - b.school_number
+        || a.start_time.localeCompare(b.start_time)
+        || (a.group_name ?? "").localeCompare(b.group_name ?? "", "uk", { numeric: true }));
+    if (!rows.length) return [];
+    const schools = new Map<number, typeof rows>();
+    for (const row of rows) {
+      const school = schools.get(row.school_number);
+      if (school) school.push(row);
+      else schools.set(row.school_number, [row]);
+    }
+    return [{ weekday, label, schools: [...schools] }];
+  });
 }
 
 export function AdminLocationSchedule({ client }: { client: SupabaseClient }) {
@@ -72,17 +71,29 @@ export function AdminLocationSchedule({ client }: { client: SupabaseClient }) {
   if (entries === null) return <LoadingState label="Завантажуємо розклад локацій…" />;
   if (entries.length === 0) return <EmptyState title="Розклад локацій ще не заповнено" />;
 
-  return <section className={`responsive-table ${styles.locations}`} aria-label="Розклад локацій">
-    <table className={styles.table}>
-      <thead><tr><th scope="col">Школа</th><th scope="col">Група або тренери</th><th scope="col">Дні та час</th></tr></thead>
-      <tbody>{entries.map((entry) => <tr key={entry.id}>
-        <th scope="row">№ {entry.school_number}</th>
-        <td>
-          {entry.group_name && <div>{entry.group_name}</div>}
-          {entry.coach_names.join(" та ")}
-        </td>
-        <td>{weekLabels(entry.weekly_slots).map((line) => <div key={line}>{line}</div>)}</td>
-      </tr>)}</tbody>
-    </table>
-  </section>;
+  return <div className={styles.week} aria-label="Розклад локацій">
+    {scheduleDays(entries).map(({ weekday, label, schools }) => <section className={styles.day} key={weekday} aria-label={label}>
+      <h2 className={styles.dayTitle}>{label}</h2>
+      <div className={`responsive-table ${styles.schedule} ${locationStyles.locations}`}>
+        <table className={`${styles.table} ${locationStyles.table}`} aria-label={`Розклад локацій · ${label}`} role="table">
+          <thead role="rowgroup"><tr role="row">
+            <th scope="col" role="columnheader">Локація</th>
+            <th scope="col" role="columnheader">Час</th>
+            <th scope="col" role="columnheader">Група</th>
+            <th scope="col" role="columnheader">Тренер</th>
+          </tr></thead>
+          {schools.map(([school, rows]) => <tbody key={school} role="rowgroup">
+            {rows.map((row, index) => <tr key={row.key} role="row">
+              {index === 0 && <th scope="rowgroup" role="rowheader" rowSpan={rows.length} className={styles.venue}>Школа №{school}</th>}
+              <td role="cell" data-label="Час" className={styles.time}>
+                {slotTime(row.start_time)}{row.end_time && `–${slotTime(row.end_time)}`}
+              </td>
+              <td role="cell" data-label="Група"><strong>{row.group_name ?? "—"}</strong></td>
+              <td role="cell" data-label="Тренер">{row.coach_names.join(" та ")}</td>
+            </tr>)}
+          </tbody>)}
+        </table>
+      </div>
+    </section>)}
+  </div>;
 }
