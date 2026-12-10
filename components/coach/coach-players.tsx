@@ -1,5 +1,7 @@
 "use client";
 
+import { useWorkspaceRefresh, workspaceRefreshBlocked } from "@/lib/browser/use-automatic-refresh";
+
 import { assessmentLabel } from "@/lib/domain/player-profile-report";
 
 import { PlayerMemberships } from "@/components/admin/goalkeeper-membership";
@@ -31,6 +33,8 @@ interface PlayerWithUniform extends Player {
 }
 
 export function CoachPlayers({ client, profile, groups }: Props) {
+  const playerRequest = useRef(0);
+  const photoCache = useRef({ key: "", at: 0 });
   const [tab, setTab] = useState<PlayerTab>("list");
   const [groupId, setGroupId] = useState(groups[0]?.id ?? "");
   const [players, setPlayers] = useState<PlayerWithUniform[]>([]);
@@ -43,14 +47,18 @@ export function CoachPlayers({ client, profile, groups }: Props) {
   const [selectedPlayer, setSelectedPlayer] = useState<PlayerWithUniform | null>(null);
 
   useEffect(() => { if (!groupId && groups[0]) setGroupId(groups[0].id); }, [groupId, groups]);
-  const load = useCallback(async () => {
+  const load = useCallback(async (silent = false) => {
+    const ticket = ++playerRequest.current;
     if (!groupId) { setPlayers([]); setLoading(false); return; }
-    setLoading(true); setError(null);
+    if (!silent) setLoading(true); setError(null);
     const result = await loadGroupPlayers(client, groupId, "id, group_id, full_name, first_name, last_name, middle_name, birth_date, birth_year, position, dominant_foot, coach_note, coach_note_author_id, coach_note_author_name, coach_note_updated_at, is_active, updated_at, groups(code, display_code, cohort_birth_year, season), uniform_requests(id, status, uniform_request_items(catalog_item_id, item_name, quantity, uniform_catalog_items(name))), player_photos(is_current, file_assets(bucket, object_path))");
+    if (ticket !== playerRequest.current || (silent && workspaceRefreshBlocked(document))) return;
     setLoading(false);
     if (result.error) { setError("Не вдалося завантажити список гравців."); return; }
     const next = (result.data ?? []) as unknown as PlayerWithUniform[];
-    setPlayers(next);
+    setPlayers(current => JSON.stringify(current) === JSON.stringify(next) ? current : next);
+    const photoKey = JSON.stringify([groupId, next.map(player => [player.id, player.player_photos])]);
+    if (photoKey === photoCache.current.key && Date.now() - photoCache.current.at < 480000) return;
     const urls: Record<string, string> = {};
     await Promise.all(next.map(async (player) => {
       const asset = player.player_photos?.find((photo) => photo.is_current)?.file_assets;
@@ -58,9 +66,11 @@ export function CoachPlayers({ client, profile, groups }: Props) {
       const signed = await client.storage.from(asset.bucket).createSignedUrl(asset.object_path, 600, { transform: { width: 160, height: 160, resize: "cover" } });
       if (signed.data?.signedUrl) urls[player.id] = signed.data.signedUrl;
     }));
-    setPhotoUrls(urls);
+    if (ticket === playerRequest.current) { setPhotoUrls(urls); photoCache.current = { key: photoKey, at: Date.now() }; }
   }, [client, groupId]);
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { const requests = playerRequest; void load(); return () => { requests.current++; }; }, [load]);
+  const refresh = useCallback(() => load(true), [load]);
+  useWorkspaceRefresh(refresh, !loading && !newPlayerOpen && !selectedPlayer);
 
   const filtered = useMemo(() => {
     const query = search.trim().toLocaleLowerCase("uk-UA");
@@ -344,13 +354,16 @@ export function PlayerDetails({ client, profile, player, transferGroups = [], co
 }
 
 function PaymentsPanel({ client, profile, players }: { client: SupabaseClient; profile: Profile; players: Player[] }) {
+  const paymentRequest = useRef(0);
   const [month, setMonth] = useState(toMonthInput());
   const [payments, setPayments] = useState<Record<string, { status: "paid" | "unpaid"; changed_at?: string; profiles?: { full_name: string } | null }>>({});
   const [loading, setLoading] = useState(true);
   const [savingId, setSavingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const load = useCallback(async () => { if (!players.length) { setPayments({}); setLoading(false); return; } setLoading(true); const result = await client.from("monthly_payments").select("player_id, status, changed_at, profiles!monthly_payments_changed_by_fkey(full_name)").in("player_id", players.map((player) => player.id)).eq("month", `${month}-01`); setLoading(false); if (result.error) { setError("Не вдалося завантажити оплати."); return; } const map: typeof payments = {}; for (const item of result.data ?? []) map[item.player_id as string] = item as unknown as typeof payments[string]; setPayments(map); }, [client, month, players]);
-  useEffect(() => { void load(); }, [load]);
-  async function setStatus(playerId: string, status: "paid" | "unpaid") { setSavingId(playerId); setError(null); const now = new Date().toISOString(); const result = await client.from("monthly_payments").upsert({ player_id: playerId, month: `${month}-01`, status, changed_by: profile.id, changed_at: now }, { onConflict: "player_id,month" }); setSavingId(null); if (result.error) { setError("Статус не збережено."); return; } setPayments((value) => ({ ...value, [playerId]: { status, changed_at: now, profiles: { full_name: profile.full_name } } })); }
+  const load = useCallback(async (silent = false) => { const ticket = ++paymentRequest.current; if (!players.length) { setPayments({}); setLoading(false); return; } if (!silent) setLoading(true); const result = await client.from("monthly_payments").select("player_id, status, changed_at, profiles!monthly_payments_changed_by_fkey(full_name)").in("player_id", players.map((player) => player.id)).eq("month", `${month}-01`); if (ticket !== paymentRequest.current || (silent && workspaceRefreshBlocked(document))) return; setLoading(false); if (result.error) { setError("Не вдалося завантажити оплати."); return; } setError(null); const map: typeof payments = {}; for (const item of result.data ?? []) map[item.player_id as string] = item as unknown as typeof payments[string]; setPayments(map); }, [client, month, players]);
+  useEffect(() => { const requests = paymentRequest; void load(); return () => { requests.current++; }; }, [load]);
+  const refresh = useCallback(() => load(true), [load]);
+  useWorkspaceRefresh(refresh, !loading && !savingId);
+  async function setStatus(playerId: string, status: "paid" | "unpaid") { paymentRequest.current++; setSavingId(playerId); setError(null); const now = new Date().toISOString(); const result = await client.from("monthly_payments").upsert({ player_id: playerId, month: `${month}-01`, status, changed_by: profile.id, changed_at: now }, { onConflict: "player_id,month" }); setSavingId(null); if (result.error) { setError("Статус не збережено."); return; } setPayments((value) => ({ ...value, [playerId]: { status, changed_at: now, profiles: { full_name: profile.full_name } } })); }
   return <section className="panel-section"><div className="section-title-row"><div><p className="eyebrow">Щомісячний контроль</p><h2>{formatMonth(month)}</h2></div><label className="compact-field"><span>Місяць</span><input type="month" value={month} onChange={(e) => setMonth(e.target.value)} /></label></div>{error && <StatusMessage kind="error">{error}</StatusMessage>}{loading ? <LoadingState /> : players.length ? <div className="payment-list">{players.map((player) => { const row = payments[player.id]; const status = row?.status ?? "unpaid"; return <div className="payment-row" key={player.id}><div><b>{player.full_name}</b>{row?.changed_at && <small>Змінено {formatDate(row.changed_at)} · {row.profiles?.full_name ?? "користувач"}</small>}</div><div className="binary-choice" aria-label={`Оплата ${player.full_name}`}><button className={status === "paid" ? "selected paid" : ""} disabled={savingId === player.id} onClick={() => void setStatus(player.id, "paid")}><Check size={16} />Оплачено</button><button className={status === "unpaid" ? "selected unpaid" : ""} disabled={savingId === player.id} onClick={() => void setStatus(player.id, "unpaid")}>Не оплачено</button></div></div>; })}</div> : <EmptyState title="Гравців у команді немає" />}</section>;
 }

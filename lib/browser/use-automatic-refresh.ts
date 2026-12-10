@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useSyncExternalStore } from "react";
-import { startAutomaticRefresh } from "./automatic-refresh";
+import { useCallback, useEffect, useSyncExternalStore } from "react";
+import { startAutomaticRefresh, workspaceRefreshBlocked } from "./automatic-refresh";
+export { workspaceRefreshBlocked } from "./automatic-refresh";
 
 function subscribe(listener: () => void) {
   window.addEventListener("online", listener);
@@ -24,3 +25,11 @@ export function useAutomaticRefresh(refresh: () => void | Promise<void>, enabled
 }
 
 export const OFFLINE_MESSAGE = "Немає зв’язку. Дані оновляться після підключення";
+
+export function useWorkspaceRefresh(refresh: () => void | Promise<void>, enabled = true) {
+  const refreshSafely = useCallback(() => {
+    if (workspaceRefreshBlocked(document)) return;
+    return refresh();
+  }, [refresh]);
+  return useAutomaticRefresh(refreshSafely, enabled);
+}

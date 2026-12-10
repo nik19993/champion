@@ -1,5 +1,7 @@
 "use client";
 
+import { useWorkspaceRefresh } from "@/lib/browser/use-automatic-refresh";
+
 import { OPERATIONAL_REPORT_SELECT, operationalReportRow } from "@/lib/domain/operational-report";
 import { operationalItemIsVisible } from "@/lib/domain/event-visibility";
 
@@ -13,7 +15,7 @@ import { assessmentLabel, playerProfileHistory, profileExportRange, type Profile
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { Download, FileJson } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { EmptyState, Pill, StatusMessage, WorkspaceHeader } from "@/components/common/workspace-ui";
 import { encryptBackup } from "@/lib/domain/backup";
 import { groupPlayerIds, loadActiveRosterMemberships, loadActiveRosterPlayers, loadGroupPlayers } from "@/lib/supabase/group-roster";
@@ -104,6 +106,8 @@ export function AdminExport({ client, profile, groups }: Props) {
   const [profileTo, setProfileTo] = useState("");
   const [message, setMessage] = useState<{ kind: "success" | "error" | "warning"; text: string } | null>(null);
   const [busy, setBusy] = useState<ExportKind | null>(null);
+  const refreshRoster = useCallback(() => { setRosterRequest(value => value + 1); }, []);
+  useWorkspaceRefresh(refreshRoster, !busy);
   const allGroups = !scope.startsWith("group:");
   const selectionLabel = groupScopeOptions(groups).find((option) => option.value === scope)?.label ?? "Групи";
   const selectionFileLabel = selectionLabel.replaceAll("/", "_");

@@ -1,11 +1,13 @@
 "use client";
 
+import { useWorkspaceRefresh, workspaceRefreshBlocked } from "@/lib/browser/use-automatic-refresh";
+
 import { groupCode } from "@/lib/domain/seasons";
 
 import { loadGroupPlayers } from "@/lib/supabase/group-roster";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { AlertTriangle, MessageCircle, ShieldAlert, Star, Trophy, Undo2 } from "lucide-react";
-import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EmptyState, LoadingState, Modal, Pill, StatusMessage } from "@/components/common/workspace-ui";
 import { formatDate, formatMonth, kyivDateKey } from "@/lib/domain/format";
 import type { BehaviorCardReason, GroupSummary, MonthlyStarAward, MonthlyStarTheme, ParentContactAction, Player, PlayerBehaviorCard, Profile } from "@/lib/domain/types";
@@ -153,6 +155,7 @@ export function PlayerAchievementBehavior({ client, profile, player, contextGrou
 }
 
 export function MonthlyStarGroupPanel({ client, profile, group }: { client: SupabaseClient; profile: Profile; group: GroupSummary }) {
+  const loadRequest = useRef(0);
   const month = currentMonth();
   const [theme, setTheme] = useState<MonthlyStarTheme | null>(null);
   const [players, setPlayers] = useState<Player[]>([]);
@@ -164,8 +167,9 @@ export function MonthlyStarGroupPanel({ client, profile, group }: { client: Supa
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ kind: "success" | "error"; text: string } | null>(null);
-  const load = useCallback(async () => {
-    setLoading(true);
+  const load = useCallback(async (silent = false) => {
+    const ticket = ++loadRequest.current;
+    if (!silent) setLoading(true);
     const [themeResult, playerResult, awardResult] = await Promise.all([
       client.from("monthly_star_themes").select("id, month, title, description, criteria").eq("month", month).maybeSingle(),
       loadGroupPlayers(client, group.id, "id, group_id, full_name, first_name, last_name, middle_name, birth_date, birth_year, position, dominant_foot, coach_note, is_active, groups(code, display_code, cohort_birth_year, season)"),
@@ -176,7 +180,9 @@ export function MonthlyStarGroupPanel({ client, profile, group }: { client: Supa
       client.from("player_behavior_cards").select("id, player_id, group_id, coach_id, coach_name_snapshot, event_id, occurred_on, month, reason, comment, is_voided, voided_at, void_reason").in("player_id", ids).eq("month", month).order("occurred_on", { ascending: false }),
       client.from("parent_contact_actions").select("id, player_id, group_id, month, coach_id, coach_name_snapshot, contacted_at, comment").in("player_id", ids).eq("month", month),
     ]) : [{ data: [], error: null }, { data: [], error: null }];
+    if (ticket !== loadRequest.current || (silent && workspaceRefreshBlocked(document))) return;
     if ([themeResult.error, playerResult.error, awardResult.error, cardResult.error, contactResult.error].some(Boolean)) {
+      if (silent) { setMessage({ kind: "error", text: "Не вдалося оновити дані «Зірки місяця». Показано попередні дані." }); return; }
       setPlayers([]); setCards([]); setContacts([]); setAwards([]); setTheme(null); setLoading(false);
       setMessage({ kind: "error", text: "Дані завантажено не повністю. Оновіть сторінку перед вибором переможців." });
       return;
@@ -191,7 +197,9 @@ export function MonthlyStarGroupPanel({ client, profile, group }: { client: Supa
     setTeamChoice(nextAwards.find((award) => award.award_type === "team_choice")?.player_id ?? "");
     setLoading(false);
   }, [client, group.id, month]);
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { const requests = loadRequest; void load(); return () => { requests.current++; }; }, [load]);
+  const refresh = useCallback(() => load(true), [load]);
+  useWorkspaceRefresh(refresh, !loading && !busy);
   useEffect(() => { setMessage(null); }, [group.id]);
   const activeCards = useMemo(() => cards.filter((card) => !card.is_voided), [cards]);
   const voidedCards = useMemo(() => cards.filter((card) => card.is_voided), [cards]);
@@ -209,7 +217,7 @@ export function MonthlyStarGroupPanel({ client, profile, group }: { client: Supa
     await load();
   }
   if (loading) return <LoadingState label="Завантажуємо «Зірку місяця»…" />;
-  return <div className="monthly-star-group">
+  return <div className="monthly-star-group" data-refresh-paused={busy || coachChoice !== (awards.find(award => award.award_type === "coach_choice")?.player_id ?? "") || teamChoice !== (awards.find(award => award.award_type === "team_choice")?.player_id ?? "")}>
     <div className="monthly-star-group-theme"><Star /><div><p>Зірка місяця · {groupCode(group)}</p><h3>{theme ? `${formatMonth(theme.month).split(" ")[0]} — ${theme.title}` : "Тему місяця не визначено"}</h3>{theme && <span>{theme.description}</span>}</div></div>
     {message && <StatusMessage kind={message.kind}>{message.text}</StatusMessage>}
     <section className="star-card-management">

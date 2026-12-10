@@ -16,12 +16,19 @@ export function startAutomaticRefresh(
   const timer = browser.setInterval(() => { void update(); }, 15_000);
   browser.addEventListener("focus", update);
   browser.addEventListener("online", update);
+  browser.addEventListener("pageshow", update);
   page.addEventListener("visibilitychange", update);
   return () => {
     disposed = true;
     browser.clearInterval(timer);
     browser.removeEventListener("focus", update);
     browser.removeEventListener("online", update);
+    browser.removeEventListener("pageshow", update);
     page.removeEventListener("visibilitychange", update);
   };
+}
+
+/** Pause list refreshes while an editor could lose locally entered values. */
+export function workspaceRefreshBlocked(page: Pick<Document, "querySelector">) {
+  return Boolean(page.querySelector('[role="dialog"] form, [data-refresh-paused="true"]'));
 }

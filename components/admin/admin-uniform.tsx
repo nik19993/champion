@@ -1,5 +1,7 @@
 "use client";
 
+import { useWorkspaceRefresh, workspaceRefreshBlocked } from "@/lib/browser/use-automatic-refresh";
+
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Plus, Shirt, Trash2 } from "lucide-react";
@@ -21,6 +23,7 @@ function valuesFor(order: UniformOrder): AdminValues {
 
 export function AdminUniform({ client, profile, groups }: { client: SupabaseClient; profile: Profile; groups: GroupSummary[] }) {
   const [category, setCategory] = useState<UniformCategory>("general");
+  const loadRequest = useRef(0);
   const [orders, setOrders] = useState<UniformOrder[]>([]);
   const [catalog, setCatalog] = useState<UniformCatalogItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -30,18 +33,22 @@ export function AdminUniform({ client, profile, groups }: { client: SupabaseClie
   const [groupId, setGroupId] = useState("all");
   const [catalogItemId, setCatalogItemId] = useState("all");
   const [search, setSearch] = useState("");
-  const load = useCallback(async () => {
+  const load = useCallback(async (silent = false) => {
+    const ticket = ++loadRequest.current;
     setError(null);
     try {
       const [rows, result] = await Promise.all([loadUniformOrders(client), client.from("uniform_catalog_items").select(UNIFORM_CATALOG_SELECT).is("deleted_at", null).order("sort_order").order("name")]);
+      if (ticket !== loadRequest.current || (silent && workspaceRefreshBlocked(document))) return;
       if (result.error) throw result.error;
       const nextCatalog = (result.data ?? []) as UniformCatalogItem[];
       setOrders(rows); setCatalog(nextCatalog);
       setCatalogItemId(current => current === "all" || nextCatalog.some(item => item.id === current) ? current : "all");
-    } catch { setError("Не вдалося завантажити замовлення та каталог. Оновіть дані."); }
-    finally { setLoading(false); }
+    } catch { if (ticket === loadRequest.current && (!silent || !workspaceRefreshBlocked(document))) setError("Не вдалося завантажити замовлення та каталог. Оновіть дані."); }
+    finally { if (ticket === loadRequest.current) setLoading(false); }
   }, [client]);
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { const requests = loadRequest; void load(); return () => { requests.current++; }; }, [load]);
+  const refresh = useCallback(() => load(true), [load]);
+  useWorkspaceRefresh(refresh, !loading);
   const inCategory = useCallback((item: NonNullable<UniformOrder["uniform_request_items"]>[number]) => uniformCategory(item.uniform_catalog_items ?? catalog.find(entry => entry.id === item.catalog_item_id) ?? { category: "general" }) === category, [catalog, category]);
   const scoped = useMemo(() => orders.filter(order => {
     if (!(order.uniform_request_items ?? []).some(inCategory) && !((order.uniform_request_items ?? []).length === 0 && category === "general")) return false;
@@ -147,7 +154,7 @@ function AdminOrderCard({ client, profile, order, onSaved }: { client: SupabaseC
     <div className="section-title-row"><div className="uniform-admin-player"><Shirt size={22} /><div><h2>{order.players?.full_name ?? "Гравець"}</h2><p>{order.players?.groups ? groupCode(order.players.groups) : "Групу не вказано"} · Тренер: {order.requester?.full_name ?? "Не вказано"}</p>{order.issued_at && <p>Видано {formatDate(order.issued_at)}</p>}</div></div><Pill tone={order.status === "issued" ? "success" : "warning"}>{UNIFORM_STATUS_LABELS[order.status]}</Pill></div>
     {staleDraft && <StatusMessage kind="warning">Локальна чернетка застаріла. Показано поточні дані сервера.</StatusMessage>}
     <UniformItemDetails items={order.uniform_request_items ?? []} />
-    <div className="uniform-admin-edit">
+    <div className="uniform-admin-edit" data-refresh-paused={busy || currentSerialized !== savedSerialized}>
       {(order.uniform_request_items ?? []).filter(item => item.id && item.unit_price == null).map(item => <label key={`price-${item.id}`}><span>{uniformItemName(item)} · {item.color} · {item.size}: ціна за одиницю, грн</span><input aria-label={`Ціна екіпірування: ${uniformItemName(item)} ${item.size}`} inputMode="decimal" placeholder="Ціна уточнюється" value={value.itemPrices?.[item.id!] ?? ""} disabled={busy} onChange={event => edit({ itemPrices: { ...value.itemPrices, [item.id!]: event.target.value } })} /></label>)}
       {(order.uniform_request_items ?? []).filter(item => item.id && item.print_number != null).map(item => <label key={item.id}><span>{uniformItemName(item)} · №{item.print_number} · {item.color} · {item.size}: нанесення за 1 шт., грн</span><input aria-label={`Ціна номера ${item.print_number}: ${item.color} ${item.size}`} inputMode="decimal" placeholder="Уточнити; 0 — включено" value={value.prices[item.id!] ?? ""} disabled={busy} onChange={event => edit({ prices: { ...value.prices, [item.id!]: event.target.value } })} /></label>)}
       <div className="uniform-admin-controls"><label><span>Стан замовлення</span><select aria-label="Стан замовлення" value={value.status} disabled={busy || order.status === "not_ordered"} onChange={event => edit({ status: event.target.value as UniformStatus })}>{(order.status === "not_ordered" ? ["not_ordered"] : ["requested", "preparing", "issued"]).map(status => <option key={status} value={status}>{UNIFORM_STATUS_LABELS[status as UniformStatus]}</option>)}</select></label><label className="uniform-note"><span>Коментар</span><input maxLength={2000} value={value.note} disabled={busy} onChange={event => edit({ note: event.target.value })} /></label></div>

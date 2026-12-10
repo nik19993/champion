@@ -19,7 +19,7 @@ import { ConnectionStatus } from "@/components/common/connection-status";
 import { LoadingState, StatusMessage } from "@/components/common/workspace-ui";
 import { mergeCreatedGroup } from "@/lib/domain/group-creation";
 import { GROUP_SUMMARY_SELECT, orderLocationGroups } from "@/lib/domain/location-groups";
-import { useAutomaticRefresh } from "@/lib/browser/use-automatic-refresh";
+import { useWorkspaceRefresh, workspaceRefreshBlocked } from "@/lib/browser/use-automatic-refresh";
 import type { GroupSummary, Profile } from "@/lib/domain/types";
 
 interface Props { client: SupabaseClient; profile: Profile; onMfaRequired?: () => void; }
@@ -65,7 +65,7 @@ export function AppShell({ client, profile, onMfaRequired }: Props) {
     setLoadError(null);
     try {
       if (profile.role === "admin") {
-        const refreshed = await client.auth.refreshSession();
+        const refreshed = silent ? { error: null } : await client.auth.refreshSession();
         if (ticket !== groupRequest.current) return;
         if (refreshed.error) {
           setLoadError("Захищену сесію не оновлено. Увійдіть ще раз і повторіть дію.");
@@ -78,8 +78,8 @@ export function AppShell({ client, profile, onMfaRequired }: Props) {
           return;
         }
       }
-      const result = await client.from("groups").select(GROUP_SUMMARY_SELECT).eq("is_active", true).order("group_kind").order("age", { nullsFirst: false }).order("team_suffix");
-      if (ticket !== groupRequest.current) return;
+      const result = await client.from("groups").select(GROUP_SUMMARY_SELECT).eq("is_active", true).order("group_kind").order("age", { nullsFirst: false }).order("team_suffix").abortSignal(AbortSignal.timeout(20000));
+      if (ticket !== groupRequest.current || (silent && workspaceRefreshBlocked(document))) return;
       if (result.error) {
         setLoadError("Не вдалося завантажити групи. Оновіть захищену сесію або повторіть спробу.");
         return;
@@ -95,9 +95,9 @@ export function AppShell({ client, profile, onMfaRequired }: Props) {
     } finally {
       if (ticket === groupRequest.current) setLoading(false);
     }
-  }, [client, onMfaRequired, profile.id, profile.role]);
+  }, [client, onMfaRequired, profile.role]);
   const refreshGroups = useCallback(() => loadGroups(true), [loadGroups]);
-  useAutomaticRefresh(refreshGroups, profile.role === "coach");
+  useWorkspaceRefresh(refreshGroups, !loading);
   useEffect(() => {
     void loadGroups();
     const requests = groupRequest;
@@ -112,7 +112,7 @@ export function AppShell({ client, profile, onMfaRequired }: Props) {
 
   function renderView() {
     if (loading) return <LoadingState label="Завантажуємо робочий простір…" />;
-    if (loadError) return <section className="panel-section"><StatusMessage kind="error">{loadError}</StatusMessage><button className="secondary-action retry-action" type="button" onClick={() => void loadGroups()}>Повторити завантаження</button></section>;
+    if (loadError && !groups.length) return <section className="panel-section"><StatusMessage kind="error">{loadError}</StatusMessage><button className="secondary-action retry-action" type="button" onClick={() => void loadGroups()}>Повторити завантаження</button></section>;
     if (profile.role === "coach") {
       if (activeView === "players") return <CoachPlayers client={client} profile={profile} groups={groups} />;
       if (activeView === "methodology") return <CoachMethodology client={client} groups={groups} />;
@@ -128,5 +128,5 @@ export function AppShell({ client, profile, onMfaRequired }: Props) {
     return <AdminPlan client={client} groups={groups} />;
   }
 
-  return <div className="app-frame"><SessionTimeoutGuard client={client} profileId={profile.id} /><header className="app-header"><div className="header-inner"><div className="app-brand"><span className="brand-mark"><Image src="/champion-club-emblem.jpg" alt="" width={48} height={48} priority /></span><strong>ЧЕМПІОН</strong></div><div className="account-area"><span><b>{profile.full_name}</b><small>{profile.role === "admin" ? "Адміністратор" : "Тренер"}</small></span><button className="icon-button" type="button" onClick={() => void client.auth.signOut()} aria-label="Вийти"><LogOut size={19} /></button></div></div></header><main ref={workspaceScroll} className="workspace-scroll-area" data-workspace-scroll="" tabIndex={0} aria-label="Робочий простір"><div className="app-main"><nav className="app-nav" aria-label="Основна навігація">{navigation.map(({ value, label, icon: Icon }) => <button key={value} className={activeView === value ? "active" : ""} type="button" onClick={() => selectView(value)}><Icon size={18} /><span>{label}</span></button>)}</nav><ConnectionStatus client={client} profileId={profile.id} /><Fragment key={workspaceKey}>{renderView()}</Fragment></div></main></div>;
+  return <div className="app-frame"><SessionTimeoutGuard client={client} profileId={profile.id} /><header className="app-header"><div className="header-inner"><div className="app-brand"><span className="brand-mark"><Image src="/champion-club-emblem.jpg" alt="" width={48} height={48} priority /></span><strong>ЧЕМПІОН</strong></div><div className="account-area"><span><b>{profile.full_name}</b><small>{profile.role === "admin" ? "Адміністратор" : "Тренер"}</small></span><button className="icon-button" type="button" onClick={() => void client.auth.signOut()} aria-label="Вийти"><LogOut size={19} /></button></div></div></header><main ref={workspaceScroll} className="workspace-scroll-area" data-workspace-scroll="" tabIndex={0} aria-label="Робочий простір"><div className="app-main"><nav className="app-nav" aria-label="Основна навігація">{navigation.map(({ value, label, icon: Icon }) => <button key={value} className={activeView === value ? "active" : ""} type="button" onClick={() => selectView(value)}><Icon size={18} /><span>{label}</span></button>)}</nav><ConnectionStatus client={client} profileId={profile.id} />{loadError && groups.length > 0 && <StatusMessage kind="warning">{loadError}</StatusMessage>}<Fragment key={workspaceKey}>{renderView()}</Fragment></div></main></div>;
 }

@@ -1,5 +1,7 @@
 "use client";
 
+import { useWorkspaceRefresh } from "@/lib/browser/use-automatic-refresh";
+
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { BellRing, Pencil, RefreshCw, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
@@ -39,6 +41,8 @@ export function AnnouncementManagement({ client, groups }: { client: SupabaseCli
     finally { if (sequence === loadSequence.current) setLoading(false); }
   }, [client]);
   useEffect(() => { const requests = loadSequence; void load(); return () => { requests.current++; }; }, [load]);
+
+  useWorkspaceRefresh(load, !loading && !busy && !editing && !removing);
 
   function reset() { setEditing(null); setText(''); setEndsAt(''); setAll(true); setAck(false); setCoachIds([]); setAges([]); setGroupIds([]); requestId.current = null; }
   function edit(row: AnnouncementRow) {

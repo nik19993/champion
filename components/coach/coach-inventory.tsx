@@ -1,8 +1,10 @@
 "use client";
 
+import { useWorkspaceRefresh, workspaceRefreshBlocked } from "@/lib/browser/use-automatic-refresh";
+
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { ClipboardCheck, PackagePlus, Save } from "lucide-react";
-import { FormEvent, useCallback, useEffect, useState } from "react";
+import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { EmptyState, GroupSelect, LoadingState, Pill, StatusMessage, Tabs, WorkspaceHeader } from "@/components/common/workspace-ui";
 import { SaveStateLabel, UndoLastChange, type SaveState } from "@/components/common/save-feedback";
 import { clearDraft, draftKey, readDraft, writeDraft } from "@/lib/offline/drafts";
@@ -17,6 +19,7 @@ function inventoryValues(item: InventoryItem): InventoryValues {
 }
 
 export function CoachInventory({ client, profile, groups }: Props) {
+  const loadRequest = useRef(0);
   const [groupId, setGroupId] = useState(groups[0]?.id ?? "");
   const [tab, setTab] = useState<InventoryTab>("collect");
   const [items, setItems] = useState<InventoryItem[]>([]);
@@ -33,14 +36,17 @@ export function CoachInventory({ client, profile, groups }: Props) {
   const inventoryDraftKey = groupId ? draftKey(profile.id, `coach-inventory:${groupId}`) : "";
 
   useEffect(() => { if (!groupId && groups[0]) setGroupId(groups[0].id); }, [groupId, groups]);
-  const load = useCallback(async () => {
+  const load = useCallback(async (silent = false) => {
+    const ticket = ++loadRequest.current;
     if (!groupId) { setLoading(false); return; }
-    setLoading(true); setDraftReady(false); setMessage(null);
+    if (!silent) { setLoading(true); setDraftReady(false); } setMessage(null);
     const [itemResult, permissionResult] = await Promise.all([
       client.from("inventory_items").select("id, group_id, name, quantity, damaged, lost, needed, is_active").eq("group_id", groupId).eq("is_active", true).order("name"),
       client.from("inventory_permissions").select("id, coach_id, group_id, can_edit_quantity, can_report_issues").eq("group_id", groupId).eq("coach_id", profile.id).maybeSingle(),
     ]);
+    if (ticket !== loadRequest.current || (silent && workspaceRefreshBlocked(document))) return;
     if (itemResult.error || permissionResult.error) {
+      if (silent) { setMessage({ kind: "error", text: "Не вдалося оновити інвентар. Показано попередні дані." }); return; }
       setItems([]);
       setSavedItems({});
       setSaveStates({});
@@ -61,7 +67,9 @@ export function CoachInventory({ client, profile, groups }: Props) {
     setLoading(false);
     setDraftReady(true);
   }, [client, groupId, profile.id]);
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { const requests = loadRequest; void load(); return () => { requests.current++; }; }, [load]);
+  const refresh = useCallback(() => load(true), [load]);
+  useWorkspaceRefresh(refresh, !loading && !saving);
 
   useEffect(() => {
     if (!draftReady || !inventoryDraftKey) return;
@@ -136,7 +144,7 @@ export function CoachInventory({ client, profile, groups }: Props) {
     setNewName(""); setNewQuantity(0); setMessage({ kind: "success", text: "Нову позицію додано й синхронізовано з адміністратором." });
   }
 
-  return <div className="workspace-stack">
+  return <div className="workspace-stack" data-refresh-paused={Boolean(saving || newName.trim() || Object.values(saveStates).some(value => value === "dirty" || value === "error" || value === "saving"))}>
     <WorkspaceHeader title="Інвентар" description="Швидкий збір після заняття та окрема повна інвентаризація" actions={groups.length ? <GroupSelect groups={groups} value={groupId} onChange={setGroupId} /> : undefined} />
     {!groups.length ? <EmptyState title="Команди ще не призначені">Адміністратор має призначити вам щонайменше одну команду.</EmptyState> : loading ? <LoadingState label="Завантажуємо інвентар…" /> : <>
       <Tabs<InventoryTab> label="Режим роботи з інвентарем" value={tab} onChange={setTab} items={[{ value: "collect", label: "Зібрати після тренування", badge: items.length }, { value: "audit", label: "Інвентаризація" }]} />

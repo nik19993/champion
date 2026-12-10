@@ -17,14 +17,14 @@ const settle = () => new Promise(resolve => setImmediate(resolve));
 test("refreshes on polling, focus, tab return and reconnect, then removes all listeners", async () => {
   let calls = 0;
   const env = setup(() => { calls++; });
-  for (const action of [env.tick, () => env.browser.dispatchEvent(new Event("focus")), () => env.page.dispatchEvent(new Event("visibilitychange")), () => env.browser.dispatchEvent(new Event("online"))]) {
+  for (const action of [env.tick, () => env.browser.dispatchEvent(new Event("focus")), () => env.page.dispatchEvent(new Event("visibilitychange")), () => env.browser.dispatchEvent(new Event("online")), () => env.browser.dispatchEvent(new Event("pageshow"))]) {
     action(); await settle();
   }
-  assert.equal(calls, 4);
+  assert.equal(calls, 5);
   env.stop();
-  env.tick(); env.browser.dispatchEvent(new Event("focus")); env.browser.dispatchEvent(new Event("online")); env.page.dispatchEvent(new Event("visibilitychange"));
+  env.tick(); env.browser.dispatchEvent(new Event("focus")); env.browser.dispatchEvent(new Event("online")); env.page.dispatchEvent(new Event("visibilitychange")); env.browser.dispatchEvent(new Event("pageshow"));
   await settle();
-  assert.equal(calls, 4); assert.equal(env.cleared(), true);
+  assert.equal(calls, 5); assert.equal(env.cleared(), true);
 });
 
 test("never polls in background or offline, and resumes after connection returns", async () => {

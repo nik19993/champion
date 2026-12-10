@@ -1,4 +1,6 @@
 "use client";
+
+import { useWorkspaceRefresh } from "@/lib/browser/use-automatic-refresh";
 import { isAwayVenue, normalizeVenuePart, VENUE_SELECT, venueSupportsHalves, type VenuePart } from "@/lib/domain/venue-booking";
 import { safeError } from "@/lib/domain/format";
 
@@ -116,6 +118,8 @@ function UserManagement({ client, groups, onGroupCreated, onMfaRequired }: { cli
   }, [client]);
 
   useEffect(() => { void load(); }, [load]);
+  const refresh = useCallback(async () => { await load(false); }, [load]);
+  useWorkspaceRefresh(refresh, !loading && !busy && !savingAssignment && !expandedUserId && !pendingDelete);
   useEffect(() => { setForm((current) => current.password ? current : { ...current, password: generateTemporaryPassword() }); }, []);
 
   async function refreshProtectedSession() {

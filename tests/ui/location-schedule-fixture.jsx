@@ -11,6 +11,7 @@ const schools=numbers.map(school_number=>({id:`school-${school_number}`,school_n
 const groups=[...new Map(qa.entries.map(row=>[`${row.school_number}-${row.group_name}`,row])).values()].map(row=>({location_id:`school-${row.school_number}`,code:`Локація №${row.school_number} ${row.group_name}`,display_code:`Лок. №${row.school_number} ${row.group_name}`,group_kind:'location',team_suffix:row.group_name?.startsWith('Kids')?'Junior':row.group_name,team_number:row.group_name?.endsWith(' 2')?2:1,is_active:!(row.school_number===21&&row.group_name==='B')}));
 groups.push({location_id:'school-2',code:'Локація №2 A',display_code:'Лок. №2 A',group_kind:'location',team_suffix:'A',team_number:1,is_active:true});
 const coaches=[...new Set([...qa.entries.flatMap(row=>row.coach_names),'Гевчук Богдан','Другий Тренер'])].map(full_name=>({full_name,last_name:full_name.split(' ')[0],first_name:full_name.split(' ')[1],role:'coach',status:'active'}));
+for(const coach of coaches){const middle={Кондзьолка:'Васильович',Сапрун:'Теодозійович',Тригуба:'Вікторович'}[coach.last_name];if(middle)coach.full_name=`${coach.last_name} ${coach.first_name} ${middle}`;}
 class Query{
  constructor(table){this.table=table;this.filters=[];}
  select(){return this;}order(){return this;}eq(key,value){this.filters.push(row=>row[key]===value);return this;}abortSignal(){return this;}

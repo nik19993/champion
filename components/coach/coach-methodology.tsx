@@ -1,11 +1,13 @@
 "use client";
 
+import { useWorkspaceRefresh, workspaceRefreshBlocked } from "@/lib/browser/use-automatic-refresh";
+
 import { locationCurriculumRange, taskForGroup, taskLabel, TASK_SELECT } from "@/lib/domain/curriculum";
 import { groupAge, groupCode } from "@/lib/domain/seasons";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { ChevronDown, FileText, Library, Shield, Swords } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EmptyState, GroupSelect, LoadingState, Pill, SearchField, StatusMessage, Tabs, WorkspaceHeader } from "@/components/common/workspace-ui";
 import { LEVEL_LABELS, normalizedSearch } from "@/lib/domain/format";
 import type { FileAsset, GroupSummary, MethodologyLevel, MethodologyPhase, MethodologySection, MethodologyTask, TerminologyEntry, TrainingStructure } from "@/lib/domain/types";
@@ -29,6 +31,7 @@ async function loadAllTerms(client: SupabaseClient) {
 }
 
 export function CoachMethodology({ client, groups }: Props) {
+  const loadRequest = useRef(0);
   const [tab, setTab] = useState<MethodologyTab>("structure");
   const [groupId, setGroupId] = useState(groups[0]?.id ?? "");
   const [terms, setTerms] = useState<TerminologyEntry[]>([]);
@@ -39,8 +42,9 @@ export function CoachMethodology({ client, groups }: Props) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    setLoading(true); setError(null);
+  const load = useCallback(async (silent = false) => {
+    const ticket = ++loadRequest.current;
+    if (!silent) setLoading(true); setError(null);
     const [termResult, taskResult, structureResult, materialResult, sectionResult] = await Promise.all([
       loadAllTerms(client),
       client.from("methodology_tasks").select(TASK_SELECT).eq("is_active", true).order("sort_order"),
@@ -48,6 +52,7 @@ export function CoachMethodology({ client, groups }: Props) {
       client.from("methodology_materials").select("id, task_id, age_from, age_to, file_assets(*)"),
       client.from("methodology_sections").select("id, title, description, sort_order, is_active, bundled_key, methodology_section_materials(id, updated_at, section_id, file_asset_id, title, description, is_active, file_assets(*))").eq("is_active", true).order("sort_order").order("title"),
     ]);
+    if (ticket !== loadRequest.current || (silent && workspaceRefreshBlocked(document))) return;
     setLoading(false);
     if (termResult.error || taskResult.error || structureResult.error || materialResult.error || sectionResult.error) { setError("Не вдалося завантажити методичну базу."); return; }
     setTerms((termResult.data ?? []) as TerminologyEntry[]);
@@ -56,7 +61,9 @@ export function CoachMethodology({ client, groups }: Props) {
     setMaterials((materialResult.data ?? []) as unknown as MaterialRow[]);
     setSections((sectionResult.data ?? []) as unknown as MethodologySection[]);
   }, [client]);
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { const requests = loadRequest; void load(); return () => { requests.current++; }; }, [load]);
+  const refresh = useCallback(() => load(true), [load]);
+  useWorkspaceRefresh(refresh, !loading);
   useEffect(() => { if (!groupId && groups[0]) setGroupId(groups[0].id); }, [groupId, groups]);
   const group = groups.find((item) => item.id === groupId) ?? groups[0];
   const isGoalkeeperGroup = group?.group_kind === "goalkeeper";

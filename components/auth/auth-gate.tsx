@@ -9,6 +9,7 @@ import { PasswordChange } from "@/components/auth/password-change";
 import type { Profile } from "@/lib/auth/types";
 import { getSupabaseBrowserClient, isSupabaseConfigured } from "@/lib/supabase/client";
 import { AuthCheckTimeoutError, withAuthCheckTimeout } from "@/lib/auth/check-timeout";
+import { useAutomaticRefresh } from "@/lib/browser/use-automatic-refresh";
 
 type State =
   | { kind: "checking" }
@@ -16,10 +17,12 @@ type State =
   | { kind: "blocked"; message: string }
   | { kind: "ready"; session: Session; profile: Profile };
 
+const PROFILE_FIELDS = "id, full_name, first_name, last_name, middle_name, email, role, status, must_change_password";
+
 async function resolveProfile(client: SupabaseClient, session: Session, signal: AbortSignal): Promise<State> {
   const { data, error } = await client
     .from("profiles")
-    .select("id, full_name, first_name, last_name, middle_name, email, role, status, must_change_password")
+    .select(PROFILE_FIELDS)
     .eq("id", session.user.id)
     .abortSignal(signal)
     .maybeSingle();
@@ -43,6 +46,23 @@ export function AuthGate() {
   const readyUserId = useRef<string | null>(null);
   const handleMfaVerified = useCallback(() => setMfaVerified(true), []);
   const handleMfaRequired = useCallback(() => setMfaVerified(false), []);
+  const activeProfileId = state.kind === "ready" ? state.profile.id : null;
+  const refreshProfile = useCallback(async () => {
+    if (!activeProfileId) return;
+    const result = await getSupabaseBrowserClient().from("profiles").select(PROFILE_FIELDS)
+      .eq("id", activeProfileId).abortSignal(AbortSignal.timeout(20000)).maybeSingle();
+    if (result.error || readyUserId.current !== activeProfileId) return;
+    const next = result.data as Profile | null;
+    if (!next || next.status !== "active") {
+      readyUserId.current = null;
+      setState(current => current.kind === "ready" && current.profile.id === activeProfileId
+        ? { kind: "blocked", message: "Доступ до профілю призупинено. Зверніться до адміністратора." } : current);
+      return;
+    }
+    setState(current => current.kind === "ready" && current.profile.id === activeProfileId
+      && JSON.stringify(current.profile) !== JSON.stringify(next) ? { ...current, profile: next } : current);
+  }, [activeProfileId]);
+  useAutomaticRefresh(refreshProfile, Boolean(activeProfileId));
 
   useEffect(() => {
     if (!("serviceWorker" in navigator)) return;

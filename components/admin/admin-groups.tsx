@@ -1,5 +1,7 @@
 "use client";
 
+import { useWorkspaceRefresh, workspaceRefreshBlocked } from "@/lib/browser/use-automatic-refresh";
+
 import { eventIsVisible } from "@/lib/domain/event-visibility";
 import { eventVenueLabel } from "@/lib/domain/venue-booking";
 
@@ -108,10 +110,10 @@ export function AdminGroups({ client, profile, groups, onRefresh }: { client: Su
   const [formatGroup, setFormatGroup] = useState<GroupSummary | null>(null);
   const [inventoryGroup, setInventoryGroup] = useState<GroupSummary | null>(null);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (silent = false) => {
     const ticket = ++metricsRequest.current;
     if (!groups.length) {
-      setMetrics([]); setPlayerTotals(null); setRosterReady(false); setLoading(true); setError(null);
+      if (!silent) { setMetrics([]); setPlayerTotals(null); setRosterReady(false); setLoading(true); } setError(null);
       try {
         const players = await loadActiveRosterPlayers(client, "id, group_id, is_active");
         if (ticket === metricsRequest.current) setPlayerTotals(adminGroupPlayerCounts([], players, [], kyivDateKey(new Date())));
@@ -119,9 +121,9 @@ export function AdminGroups({ client, profile, groups, onRefresh }: { client: Su
       finally { if (ticket === metricsRequest.current) setLoading(false); }
       return;
     }
-    setLoading(true); setError(null); setRosterReady(false); setPlayerTotals(null);
+    if (!silent) { setLoading(true); setRosterReady(false); setPlayerTotals(null); } setError(null);
     const emptyMetrics = groups.map((group) => ({ ...group, coachName: "Тренера не призначено", playerCount: 0, trainingCount: 0, attendancePercent: null }));
-    setMetrics(emptyMetrics);
+    if (!silent) setMetrics(emptyMetrics);
     const ids = groups.map((group) => group.id);
     const monthStart = new Date(); monthStart.setDate(1); monthStart.setHours(0, 0, 0, 0);
     const monthEnd = new Date(monthStart); monthEnd.setMonth(monthEnd.getMonth() + 1);
@@ -132,10 +134,10 @@ export function AdminGroups({ client, profile, groups, onRefresh }: { client: Su
       client.from("coach_group_assignments").select("group_id, coach:profiles!coach_group_assignments_coach_id_fkey(full_name)").in("group_id", ids).eq("is_active", true).order("coach_slot"),
       client.from("attendance_records").select("status, attendance_sessions!inner(event_id, completed_at, events!inner(group_id, start_at))").not("attendance_sessions.completed_at", "is", null).gte("attendance_sessions.events.start_at", monthStart.toISOString()).lt("attendance_sessions.events.start_at", monthEnd.toISOString()),
     ]);
-    if (ticket !== metricsRequest.current) return;
+    if (ticket !== metricsRequest.current || (silent && workspaceRefreshBlocked(document))) return;
     setLoading(false);
     const failedMetrics = [players.error, memberships.error, events.error, assignments.error, attendance.error].filter(Boolean).length;
-    if (failedMetrics) setError("Усі групи відображено, але частину показників поки не вдалося обчислити.");
+    if (failedMetrics) { setError("Частину показників не вдалося оновити. Перевірте з’єднання й повторіть спробу."); if (silent) return; }
     setRosterReady(!players.error && !memberships.error);
     setPlayerTotals(adminGroupPlayerCounts(groups, players.error ? null : players.data, memberships.error ? null : memberships.data, kyivDateKey(new Date())));
     const counts = rosterCounts(players.data ?? [], memberships.data ?? [], kyivDateKey(new Date().toISOString()));
@@ -158,7 +160,10 @@ export function AdminGroups({ client, profile, groups, onRefresh }: { client: Su
     setMetrics(result);
     setDetailsGroup((current) => current ? result.find((group) => group.id === current.id) ?? null : null);
   }, [client, groups]);
-  useEffect(() => { void load(); return () => { metricsRequest.current++; }; }, [load]);
+  useEffect(() => { const requests = metricsRequest; void load(); return () => { requests.current++; }; }, [load]);
+
+  const refresh = useCallback(() => load(true), [load]);
+  useWorkspaceRefresh(refresh, !loading);
 
   const visibleGroups = groupsForAdminSection(metrics, section);
   const sectionTitle = ADMIN_GROUP_SECTIONS.find((item) => item.value === section)!.label;
@@ -204,6 +209,9 @@ function ArchivedPlayers({client,onClose,onPlayerOpen}: {client:SupabaseClient;o
 }
 
 function GroupDetailsModal({ client, group, onDelete, onClose, onPlayerOpen, onRosterSaved }: { client: SupabaseClient; group: GroupMetric; onRosterSaved: () => void; onDelete: () => void; onClose: () => void; onPlayerOpen: (player: AdminGroupPlayer, photoUrl?: string) => void }) {
+  const [revision, setRevision] = useState(0);
+  const refresh = useCallback(() => { setRevision(value => value + 1); }, []);
+  useWorkspaceRefresh(refresh);
   const [newPlayerOpen, setNewPlayerOpen] = useState(false);
   const [players, setPlayers] = useState<AdminGroupPlayer[]>([]);
   const [photoUrls, setPhotoUrls] = useState<Record<string, string>>({});
@@ -217,19 +225,20 @@ function GroupDetailsModal({ client, group, onDelete, onClose, onPlayerOpen, onR
 
   useEffect(() => {
     let active = true;
-    setLoading(true);
+    if (!revision) setLoading(true);
     setError(null);
     setPaymentWarning(null);
-    setPaymentIndicators({});
+    if (!revision) setPaymentIndicators({});
     void (async () => {
       const { data, error: loadError } = await loadGroupPlayers(client, group.id, "id, group_id, full_name, first_name, last_name, middle_name, birth_date, birth_year, position, dominant_foot, coach_note, coach_note_author_id, coach_note_author_name, coach_note_updated_at, is_active, updated_at, groups(code, display_code, cohort_birth_year, season), uniform_requests(id, status, uniform_request_items(catalog_item_id, item_name, quantity, uniform_catalog_items(name))), player_photos(is_current, file_assets(bucket, object_path))");
       if (!active) return;
       if (loadError) {
-        setPlayers([]);
+        if (!revision) setPlayers([]);
         setLoading(false);
         setError("Не вдалося завантажити склад групи.");
         return;
       }
+      if (revision && workspaceRefreshBlocked(document)) return;
       const next = (data ?? []) as unknown as AdminGroupPlayer[];
       setPlayers(next);
       const indicators = Object.fromEntries(next.map((player) => [player.id, { currentPaid: false, hasPastDebt: false }])) as Record<string, PaymentIndicator>;
@@ -262,7 +271,7 @@ function GroupDetailsModal({ client, group, onDelete, onClose, onPlayerOpen, onR
       setLoading(false);
     })();
     return () => { active = false; };
-  }, [client, currentMonth, group.id]);
+  }, [revision, client, currentMonth, group.id]);
 
   const filteredPlayers = useMemo(() => {
     const query = search.trim().toLocaleLowerCase("uk-UA");
@@ -293,6 +302,10 @@ function GroupDetailsModal({ client, group, onDelete, onClose, onPlayerOpen, onR
 }
 
 function GroupMonthlyPlan({ client, group }: { client: SupabaseClient; group: GroupSummary }) {
+  const loadedMonth = useRef("");
+  const [revision, setRevision] = useState(0);
+  const refresh = useCallback(() => { setRevision(value => value + 1); }, []);
+  useWorkspaceRefresh(refresh);
   const [month, setMonth] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1));
   const [view, setView] = useState<"calendar" | "list">("list");
   const [events, setEvents] = useState<AdminGroupEvent[]>([]);
@@ -302,7 +315,9 @@ function GroupMonthlyPlan({ client, group }: { client: SupabaseClient; group: Gr
   useEffect(() => {
     let active = true;
     const bounds = kyivMonthBounds(month);
-    setLoading(true);
+    const monthKey = `${group.id}:${month.getTime()}`;
+    const silent = loadedMonth.current === monthKey;
+    if (!silent) setLoading(true);
     setError(null);
     void client.from("events")
       .select("id, event_type, start_at, duration_minutes, venue_part, status, title, notes, organizational_need, coach_comment, coach:profiles!events_coach_id_fkey(full_name), venues(name, parent_venue_id), methodology_tasks(title)")
@@ -312,12 +327,13 @@ function GroupMonthlyPlan({ client, group }: { client: SupabaseClient; group: Gr
       .order("start_at")
       .then(({ data, error: loadError }) => {
         if (!active) return;
-        setEvents(loadError ? [] : ((data ?? []) as unknown as AdminGroupEvent[]).filter(eventIsVisible));
+        if (!loadError) { setEvents(((data ?? []) as unknown as AdminGroupEvent[]).filter(eventIsVisible)); loadedMonth.current = monthKey; }
+        else if (!silent) setEvents([]);
         setError(loadError ? "Не вдалося завантажити план групи за цей місяць." : null);
         setLoading(false);
       });
     return () => { active = false; };
-  }, [client, group.id, month]);
+  }, [revision, client, group.id, month]);
 
   const monthLabel = new Intl.DateTimeFormat("uk-UA", { month: "long", year: "numeric" }).format(month);
   const cells = useMemo(() => monthCells(month), [month]);

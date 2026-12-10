@@ -121,7 +121,7 @@ function LocationEditor({client,editor,rows,refresh,onClose,onSaved}:{client:Sup
   const schoolOptions=[...new Set([...(options?.schools.map(s=>s.school_number)??[]),...(source?[source.school_number]:[])])].sort((a,b)=>a-b);
   const locationId=options?.schools.find(s=>s.school_number===values.school_number)?.id;
   const groupOptions=[...new Set([...(options?.groups.filter(g=>g.location_id===locationId).map(groupLabel)??[]),...(source&&source.school_number===values.school_number&&source.group_name?[source.group_name]:[])])].sort((a,b)=>a.localeCompare(b,'uk',{numeric:true}));
-  const coachOptions=[...new Set([...(options?.coaches.map(coach=>coach.last_name&&coach.first_name?`${coach.last_name} ${coach.first_name}`:coach.full_name.trim())??[]),...(source?.coach_names??[])])].sort((a,b)=>a.localeCompare(b,'uk'));
+  const coachOptions=[...new Set([...(options?.coaches.map(coach=>coach.full_name.trim())??[]),...(source?.coach_names??[])])].sort((a,b)=>a.localeCompare(b,'uk'));
   const conflicts=locationConflicts(values,rows,editor.id);
   function coachAt(index:number,name:string){setValues(current=>{const coaches=[...current.coach_names];coaches[index]=name;return{...current,coach_names:coaches};});}
   async function save(event:FormEvent<HTMLFormElement>){

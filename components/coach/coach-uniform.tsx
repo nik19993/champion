@@ -1,5 +1,7 @@
 "use client";
 
+import { useWorkspaceRefresh, workspaceRefreshBlocked } from "@/lib/browser/use-automatic-refresh";
+
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
@@ -14,22 +16,27 @@ import { loadUniformOrders, reloadUniformOrder, UNIFORM_CATALOG_SELECT, type Uni
 export function CoachUniform({ client, profile, players }: { client: SupabaseClient; profile: Profile; players: Player[] }) {
   const [category, setCategory] = useState<UniformCategory>('general');
   const [catalog, setCatalog] = useState<UniformCatalogItem[]>([]);
+  const loadRequest = useRef(0);
   const [orders, setOrders] = useState<UniformOrder[]>([]);
   const [playerId, setPlayerId] = useState(players[0]?.id ?? '');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const ids = players.map(player => player.id).sort().join(',');
-  const load = useCallback(async () => {
-    setLoading(true); setError(null);
+  const load = useCallback(async (silent = false) => {
+    const ticket = ++loadRequest.current;
+    if (!silent) setLoading(true); setError(null);
     try {
       const [result, rows] = await Promise.all([client.from('uniform_catalog_items').select(UNIFORM_CATALOG_SELECT).order('sort_order').order('name'), loadUniformOrders(client, ids ? ids.split(',') : [])]);
+      if (ticket !== loadRequest.current || (silent && workspaceRefreshBlocked(document))) return;
       if (result.error) throw result.error;
       setCatalog((result.data ?? []) as UniformCatalogItem[]); setOrders(rows);
-    } catch { setError('Не вдалося завантажити каталог і заявки. Ваші чернетки залишилися на пристрої.'); }
-    finally { setLoading(false); }
+    } catch { if (ticket === loadRequest.current && (!silent || !workspaceRefreshBlocked(document))) setError('Не вдалося завантажити каталог і заявки. Ваші чернетки залишилися на пристрої.'); }
+    finally { if (ticket === loadRequest.current) setLoading(false); }
   }, [client, ids]);
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { const requests = loadRequest; void load(); return () => { requests.current++; }; }, [load]);
+  const refresh = useCallback(() => load(true), [load]);
+  useWorkspaceRefresh(refresh, !loading);
   useEffect(() => { if (!players.some(player => player.id === playerId)) setPlayerId(players[0]?.id ?? ''); }, [playerId, players]);
   const player = players.find(row => row.id === playerId);
   const activeOrder = orders.find(row => row.player_id === playerId && row.status !== 'issued');
@@ -108,7 +115,7 @@ function UniformOrderForm({ client, profile, player, catalog, category, order, o
   if (locked) return <><UniformCatalogPreview catalog={catalog} category={category} /><div className="panel-section"><Pill tone="warning">{UNIFORM_STATUS_LABELS.preparing}</Pill><p>Адміністратор уже опрацьовує це замовлення. Зміни узгодьте з ним.</p><UniformItemDetails items={order?.uniform_request_items ?? []} />{order?.admin_note && <p><b>Коментар адміністратора:</b> {order.admin_note}</p>}</div></>;
   const selectedItems = draftUniformItems(lines, catalog, order?.uniform_request_items ?? []);
   const visible = catalog.filter(entry => uniformCategory(entry) === category && (entry.is_active || lines.some(line => line.catalogId === entry.id)));
-  return <form className="uniform-order-form" onSubmit={event => { event.preventDefault(); void save(true); }}>
+  return <form data-refresh-paused={busy || Boolean(oldDraft) || signature !== JSON.stringify(initial)} className="uniform-order-form" onSubmit={event => { event.preventDefault(); void save(true); }}>
     {order && <Pill tone={order.status === 'requested' ? 'warning' : 'neutral'}>{UNIFORM_STATUS_LABELS[order.status]}</Pill>}
     {restored && <StatusMessage kind="warning">Відновлено незбережену чернетку цього замовлення.</StatusMessage>}
     {oldDraft && <StatusMessage kind="warning">На сервері вже є новіші дані. Перегляньте їх перед відновленням своєї чернетки. <button type="button" className="text-action" onClick={() => { setLines(oldDraft.lines); setOldDraft(null); setRestored(true); }}>Відновити мою чернетку</button> <button type="button" className="text-action" onClick={() => { clearDraft(storageKey); setOldDraft(null); }}>Прибрати чернетку</button></StatusMessage>}
