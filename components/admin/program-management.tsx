@@ -25,7 +25,7 @@ interface Props {
 }
 
 const emptyForm = {
-  audience: "field" as "field" | "goalkeeper",
+  audience: "field" as "field" | "goalkeeper" | "kids",
   goalkeeperStage: "A",
   context: "play" as "play" | "standard",
   phase: "attack" as MethodologyPhase,
@@ -177,7 +177,7 @@ export function EnhancedProgramManagement({ client, profile }: Props) {
     <div className="management-grid">
       <form className="form-stack management-form" onSubmit={save}>
         <h3>{editingId ? "Редагування завдання" : "Нове навчальне завдання"}</h3>
-        <label>
+        {form.audience !== "kids" && <><label>
           <span>Фаза</span>
           <select
             value={form.phase}
@@ -207,9 +207,9 @@ export function EnhancedProgramManagement({ client, profile }: Props) {
             ))}
           </select>
         </label>
-        <label><span>Програма</span><select value={form.audience} onChange={e=>setForm({...form,audience:e.target.value as "field"|"goalkeeper",goalkeeperStage:"A",ageFrom:6,ageTo:e.target.value === "goalkeeper" ? 8 : 6})}><option value="field">Польові футболісти</option><option value="goalkeeper">Воротарі</option></select></label>
+        </>}<label><span>Програма</span><select value={form.audience} onChange={e=>setForm({...form,audience:e.target.value as "field"|"goalkeeper"|"kids",goalkeeperStage:"A",ageFrom:e.target.value === "kids" ? 5 : 6,ageTo:e.target.value === "kids" ? 7 : e.target.value === "goalkeeper" ? 8 : 6})}><option value="field">Польові футболісти</option><option value="goalkeeper">Воротарі</option><option value="kids">Kids, 5–7 років</option></select></label>
         {form.audience === "goalkeeper" && <label><span>Воротарська група</span><select value={form.goalkeeperStage} onChange={e=>{const stage=e.target.value;const ages=stage==="A"?[6,8]:stage==="B"?[9,12]:[13,16];setForm({...form,goalkeeperStage:stage,ageFrom:ages[0],ageTo:ages[1]});}}>{["A","B","C"].map(stage=><option key={stage}>{stage}</option>)}</select></label>}
-        <label><span>Контекст</span><select value={form.context} onChange={e=>setForm({...form,context:e.target.value as "play"|"standard"})}><option value="play">З гри</option><option value="standard">Стандартні положення</option></select></label>
+        {form.audience !== "kids" && <label><span>Контекст</span><select value={form.context} onChange={e=>setForm({...form,context:e.target.value as "play"|"standard"})}><option value="play">З гри</option><option value="standard">Стандартні положення</option></select></label>}
         <label>
           <span>Назва</span>
           <input
@@ -219,7 +219,7 @@ export function EnhancedProgramManagement({ client, profile }: Props) {
           />
         </label>
         <label>
-          <span>Компонент</span>
+          <span>{form.audience === "kids" ? "Категорія завдання" : "Компонент"}</span>
           <input
             value={form.component}
             onChange={(event) => setForm({ ...form, component: event.target.value })}
@@ -236,11 +236,11 @@ export function EnhancedProgramManagement({ client, profile }: Props) {
         </label>
         <div className="inline-fields">
           <label>
-            <span>Від U</span>
+            <span>{form.audience === "kids" ? "Вік від, років" : "Від U"}</span>
             <input
               type="number"
-              min={6}
-              max={MAX_AGE_GROUP}
+              min={form.audience === "kids" ? 5 : 6}
+              max={form.audience === "kids" ? 7 : MAX_AGE_GROUP}
               value={form.ageFrom}
               onChange={(event) =>
                 setForm({ ...form, ageFrom: Number(event.target.value) })
@@ -248,11 +248,11 @@ export function EnhancedProgramManagement({ client, profile }: Props) {
             />
           </label>
           <label>
-            <span>До U</span>
+            <span>{form.audience === "kids" ? "Вік до, років" : "До U"}</span>
             <input
               type="number"
-              min={6}
-              max={MAX_AGE_GROUP}
+              min={form.audience === "kids" ? 5 : 6}
+              max={form.audience === "kids" ? 7 : MAX_AGE_GROUP}
               value={form.ageTo}
               onChange={(event) =>
                 setForm({ ...form, ageTo: Number(event.target.value) })
@@ -287,8 +287,7 @@ export function EnhancedProgramManagement({ client, profile }: Props) {
                 <div>
                   <b>{task.title}</b>
                   <small>
-                    {PHASE_LABELS[task.phase]} · {LEVEL_LABELS[task.level]} · U
-                    {task.age_from}–U{task.age_to}
+                    {task.audience === "kids" ? `Kids, ${task.age_from}–${task.age_to} років${task.component ? ` · ${task.component}` : ""}` : `${PHASE_LABELS[task.phase]} · ${LEVEL_LABELS[task.level]} · U${task.age_from}–U${task.age_to}`}
                     {!task.is_active ? " · Неактивне" : ""}
                   </small>
                 </div>

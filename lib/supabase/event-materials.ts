@@ -1,9 +1,11 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { FileAsset } from "../domain/types.ts";
 
-export async function loadEventMaterials(client: SupabaseClient, eventId: string, taskId?: string | null): Promise<FileAsset[]> {
+export async function loadEventMaterials(client: SupabaseClient, eventId: string, taskId?: string | null, secondaryTaskId?: string | null): Promise<FileAsset[]> {
   const queries = [client.from("event_materials").select("file_assets(*)").eq("event_id", eventId)];
-  if (taskId) queries.push(client.from("methodology_materials").select("file_assets(*)").eq("task_id", taskId));
+  for (const id of new Set([taskId, secondaryTaskId].filter((id): id is string => Boolean(id)))) {
+    queries.push(client.from("methodology_materials").select("file_assets(*)").eq("task_id", id));
+  }
   const results = await Promise.all(queries);
   for (const result of results) if (result.error) throw result.error;
   const assets = results.flatMap((result) => (result.data ?? []).flatMap((row) => {

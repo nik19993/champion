@@ -44,7 +44,7 @@ test("backup includes location and schedule tables and paginates beyond a lowere
   const { client, calls } = fixture();
   const backup = await collectApplicationBackup(client, "admin");
   assert.equal(new Set(APPLICATION_BACKUP_TABLES.map(table => table.name)).size, APPLICATION_BACKUP_TABLES.length);
-  for (const name of ["club_locations", "club_schedule_slots", "location_schedule_entries", "player_group_memberships"]) assert.ok(APPLICATION_BACKUP_TABLES.some(table => table.name === name));
+  for (const name of ["club_locations", "club_schedule_slots", "location_schedule_entries", "player_group_memberships", "event_additional_tasks"]) assert.ok(APPLICATION_BACKUP_TABLES.some(table => table.name === name));
   assert.equal(backup.players.length, 1207);
   assert.equal(backup.row_counts.players, 1207);
   assert.equal(backup.full_recovery_backup, false);

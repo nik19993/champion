@@ -1,4 +1,6 @@
 "use client";
+import { additionalEventTask, eventTaskLabel, ADDITIONAL_TASK_SELECT } from "@/lib/domain/event-tasks";
+import { saveKidsEvent, kidsEventSaveError } from "@/lib/supabase/kids-events";
 import { EventMaterials } from "@/components/common/event-materials";
 import { prepareTrainingDocument, type PreparedTrainingDocument } from "@/lib/browser/prepare-training-document";
 import { TRAINING_DOCUMENT_ACCEPT, trainingDocumentType, trainingDocumentSize, trainingDocumentError } from "@/lib/domain/training-document";
@@ -8,7 +10,7 @@ import { fixedTrainingVenue } from "@/lib/domain/location-groups";
 import { TrainingRegisterModal } from "@/components/coach/training-register";
 import { ClubWeeklySchedule } from "@/components/common/club-weekly-schedule";
 import { trainingRegisterLabel, trainingRegisterState, type TrainingRegisterCompletion } from "@/lib/domain/training-register";
-import { retainedEventTask, taskForGroup, taskLabel, TASK_SELECT } from "@/lib/domain/curriculum";
+import { isKidsGroup, retainedEventTask, taskForGroup, taskLabel, TASK_SELECT } from "@/lib/domain/curriculum";
 import { groupAge, groupCode } from "@/lib/domain/seasons";
 import { durationInput, durationMinutes } from "@/lib/domain/event-duration";
 import { VenueBookingSelector } from "@/components/common/venue-booking-selector";
@@ -46,6 +48,8 @@ interface EventDraft {
   venueId: string;
   venuePart?: VenuePart;
   taskId: string;
+  secondaryTaskId?: string;
+  idempotencyKey?: string;
   title: string;
   notes: string;
   selectedNeeds: OrganizationalNeedOption[];
@@ -158,7 +162,7 @@ function CoachCalendarPlan({ client, profile, groups }: Props) {
     const rangeEnd = new Date(Math.max(selectedEnd.getTime(), tomorrow.getTime()));
     const groupIds = groups.map((group) => group.id);
     const [eventResult, venueResult, taskResult, queue] = await Promise.all([
-      client.from("events").select("id, group_id, event_type, start_at, duration_minutes, venue_id, venue_part, task_id, coach_id, title, notes, organizational_need, coach_comment, needs_substitute, substitute_coach_id, original_start_at, is_rescheduled, status, groups(code, display_code, cohort_birth_year, season, age, group_kind), venues(name, parent_venue_id), methodology_tasks(title, component, description), attendance_sessions(id, completed_at, server_version), training_register_completions(completed_at, completed_by, attendance_version, present_count, player_count, card_count, club_card_count)").in("group_id", groupIds).gte("start_at", rangeStart.toISOString()).lt("start_at", rangeEnd.toISOString()).neq("status", "cancelled").order("start_at"),
+      client.from("events").select(`id, updated_at, group_id, event_type, start_at, duration_minutes, venue_id, venue_part, task_id, coach_id, title, notes, organizational_need, coach_comment, needs_substitute, substitute_coach_id, original_start_at, is_rescheduled, status, groups(code, display_code, cohort_birth_year, season, age, group_kind), venues(name, parent_venue_id), methodology_tasks(title, component, description), ${ADDITIONAL_TASK_SELECT}, attendance_sessions(id, completed_at, server_version), training_register_completions(completed_at, completed_by, attendance_version, present_count, player_count, card_count, club_card_count)`).in("group_id", groupIds).gte("start_at", rangeStart.toISOString()).lt("start_at", rangeEnd.toISOString()).neq("status", "cancelled").order("start_at"),
       client.from("venues").select(VENUE_SELECT).eq("is_active", true).order("name"),
       client.from("methodology_tasks").select(TASK_SELECT).eq("is_active", true).order("sort_order"),
       queuedAttendance(profile.id).catch(() => null),
@@ -240,7 +244,7 @@ function TrainingRegisterBadge({ event }: { event: EventItem }) {
 }
 
 function EventCard({ event, onOpen }: { event: EventItem; onOpen: () => void }) {
-  return <button type="button" className="event-card" onClick={onOpen}><span className="event-time">{formatTime(event.start_at)}</span><div><div className="event-card-heading"><b>{EVENT_LABELS[event.event_type]}</b><Pill tone="plum">{groupCode(event.groups)}</Pill></div><p>{event.methodology_tasks ? taskLabel(event.methodology_tasks) : event.title ?? "Без навчального завдання"}</p><small><MapPin size={14} />{eventVenueLabel(event.venues?.name, event.venue_part, Boolean(event.venues?.parent_venue_id))}</small><TrainingRegisterBadge event={event} /></div></button>;
+  return <button type="button" className="event-card" onClick={onOpen}><span className="event-time">{formatTime(event.start_at)}</span><div><div className="event-card-heading"><b>{EVENT_LABELS[event.event_type]}</b><Pill tone="plum">{groupCode(event.groups)}</Pill></div><p>{eventTaskLabel(event)}</p><small><MapPin size={14} />{eventVenueLabel(event.venues?.name, event.venue_part, Boolean(event.venues?.parent_venue_id))}</small><TrainingRegisterBadge event={event} /></div></button>;
 }
 
 function Calendar({ month, events, onCreate, onEdit }: { month: Date; events: EventItem[]; onCreate: (date: string) => void; onEdit: (event: EventItem) => void }) {
@@ -258,7 +262,7 @@ function EventDetails({ client, event, onClose, onAttendance }: { client: Supaba
   const footer = <div className="event-tracking-actions">
     <button type="button" className="primary-action" onClick={onAttendance}><Users size={18} />{registerActionLabel(event)}</button>
   </div>;
-  return <Modal title={`${EVENT_LABELS[event.event_type]} · ${groupCode(event.groups)}`} onClose={onClose} footer={footer}><TrainingRegisterBadge event={event} /><div className="detail-list"><div><Clock3 /><span><b>{formatDateTime(event.start_at)}</b><small>{event.duration_minutes} хвилин · час за Києвом</small></span></div><div><MapPin /><span><b>{eventVenueLabel(event.venues?.name, event.venue_part, Boolean(event.venues?.parent_venue_id))}</b></span></div><div><FileText /><span><b>{event.groups?.group_kind === "goalkeeper" ? "Завдання заняття" : "Навчальне завдання"}</b><small>{event.methodology_tasks ? taskLabel(event.methodology_tasks) : event.title ?? "Не вибрано"}</small></span></div></div>{event.notes && <div className="text-block"><h3>Завдання тренера</h3><p>{event.notes}</p></div>}{event.organizational_need && <div className="text-block"><h3>Організаційні потреби</h3><p>{event.organizational_need}</p></div>}<EventMaterials client={client} eventId={event.id} taskId={event.task_id} /></Modal>;
+  return <Modal title={`${EVENT_LABELS[event.event_type]} · ${groupCode(event.groups)}`} onClose={onClose} footer={footer}><TrainingRegisterBadge event={event} /><div className="detail-list"><div><Clock3 /><span><b>{formatDateTime(event.start_at)}</b><small>{event.duration_minutes} хвилин · час за Києвом</small></span></div><div><MapPin /><span><b>{eventVenueLabel(event.venues?.name, event.venue_part, Boolean(event.venues?.parent_venue_id))}</b></span></div><div><FileText /><span><b>{event.groups?.group_kind === "goalkeeper" ? "Завдання заняття" : "Навчальне завдання"}</b><small>{eventTaskLabel(event, "Не вибрано")}</small></span></div></div>{event.notes && <div className="text-block"><h3>Завдання тренера</h3><p>{event.notes}</p></div>}{event.organizational_need && <div className="text-block"><h3>Організаційні потреби</h3><p>{event.organizational_need}</p></div>}<EventMaterials client={client} eventId={event.id} taskId={event.task_id} secondaryTaskId={additionalEventTask(event)?.task_id} /></Modal>;
 }
 
 function EventEditor({ client, profile, groups, initialGroupId, event, isCreating, initialDate, venues, tasks, onClose, onCreateSimilar, onPersisted, onSaved, onAttendance }: { client: SupabaseClient; profile: Profile; groups: GroupSummary[]; initialGroupId: string; event?: EventItem; isCreating: boolean; initialDate?: string; venues: Venue[]; tasks: MethodologyTask[]; onClose: () => void; onCreateSimilar: (event: EventItem) => void; onPersisted: () => void; onSaved: (message?: string) => void; onAttendance: (event: EventItem) => void }) {
@@ -285,6 +289,16 @@ function EventEditor({ client, profile, groups, initialGroupId, event, isCreatin
   const bookingPart = fixedVenueId ? "whole" : venuePart;
   const [venueBlocked, setVenueBlocked] = useState(false);
   const [taskId, setTaskId] = useState(() => isCreating && group?.group_kind !== "goalkeeper" && !availableTasks.some((task) => task.id === event?.task_id) ? "" : event?.task_id ?? "");
+  const [idempotencyKey, setIdempotencyKey] = useState(() => crypto.randomUUID());
+  const initialExtra = additionalEventTask(event);
+  const [secondaryTaskId, setSecondaryTaskId] = useState(() => isKidsGroup(group) && (!isCreating || availableTasks.some(task => task.id === initialExtra?.task_id)) ? initialExtra?.task_id ?? "" : "");
+  const [showSecondTask, setShowSecondTask] = useState(Boolean(secondaryTaskId));
+  const selectedSecondaryTask = availableTasks.find(task => task.id === secondaryTaskId);
+  const retainedSecondary = additionalEventTask(persistedEvent);
+  const retainedSecondaryText = Array.isArray(retainedSecondary?.methodology_tasks) ? retainedSecondary.methodology_tasks[0] : retainedSecondary?.methodology_tasks;
+  const secondaryLabel = selectedSecondaryTask ? taskLabel(selectedSecondaryTask)
+    : retainedSecondary?.task_id === secondaryTaskId && retainedSecondaryText
+      ? taskLabel(retainedSecondaryText) : null;
   const [title, setTitle] = useState(event?.title ?? "");
   const customTask = savedTask?.id === null && !taskId;
   const selectedTask = availableTasks.find((task) => task.id === taskId);
@@ -311,8 +325,8 @@ function EventEditor({ client, profile, groups, initialGroupId, event, isCreatin
   const saveNoticeRef = useRef<HTMLDivElement>(null);
   const isConflict = message?.startsWith("Конфлікт") ?? false;
   const [eventDraftKey] = useState(() => draftKey(profile.id, `event:${!isCreating && event ? event.id : `new:${(event?.group_id ?? initialGroupId) || "group"}:${initialDate ?? date}`}`));
-  const [initialDraft] = useState<EventDraft>(() => ({ groupId, eventType, date, time, duration, venueId, venuePart, taskId, title, notes, selectedNeeds, otherNeed, comment, needsSubstitute }));
-  const currentDraft = useMemo<EventDraft>(() => ({ groupId, eventType, date, time, duration, venueId, venuePart, taskId, title, notes, selectedNeeds, otherNeed, comment, needsSubstitute }), [groupId, comment, date, duration, eventType, needsSubstitute, notes, otherNeed, selectedNeeds, taskId, time, title, venueId, venuePart]);
+  const [initialDraft] = useState<EventDraft>(() => ({ groupId, eventType, date, time, duration, venueId, venuePart, taskId, secondaryTaskId, idempotencyKey, title, notes, selectedNeeds, otherNeed, comment, needsSubstitute }));
+  const currentDraft = useMemo<EventDraft>(() => ({ groupId, eventType, date, time, duration, venueId, venuePart, taskId, secondaryTaskId, idempotencyKey, title, notes, selectedNeeds, otherNeed, comment, needsSubstitute }), [groupId, comment, date, duration, eventType, needsSubstitute, notes, otherNeed, selectedNeeds, taskId, secondaryTaskId, idempotencyKey, time, title, venueId, venuePart]);
   const currentDraftSerialized = JSON.stringify(currentDraft);
   const initialDraftSerialized = JSON.stringify(initialDraft);
 
@@ -325,6 +339,9 @@ function EventEditor({ client, profile, groups, initialGroupId, event, isCreatin
     setVenueId(value.venueId);
     setVenuePart(normalizeVenuePart(value.venuePart));
     setTaskId(value.taskId);
+    setSecondaryTaskId(value.secondaryTaskId ?? "");
+    if (creating && value.idempotencyKey) setIdempotencyKey(value.idempotencyKey);
+    setShowSecondTask(Boolean(value.secondaryTaskId));
     setTitle(value.title);
     setNotes(value.notes);
     setSelectedNeeds(value.selectedNeeds);
@@ -371,7 +388,7 @@ function EventEditor({ client, profile, groups, initialGroupId, event, isCreatin
   useEffect(() => {
     if (!taskId || !group) { setUsageCount(0); return; }
     let active = true;
-    void client.from("events").select("id", { count: "exact", head: true }).eq("group_id", group.id).eq("task_id", taskId).neq("status", "cancelled").then(({ count }) => { if (active) setUsageCount(count ?? 0); });
+    void client.from("task_usage").select("usage_count").eq("group_id", group.id).eq("task_id", taskId).maybeSingle().then(({ data }) => { if (active) setUsageCount(data?.usage_count ?? 0); });
     return () => { active = false; };
   }, [client, group, taskId]);
 
@@ -405,7 +422,7 @@ function EventEditor({ client, profile, groups, initialGroupId, event, isCreatin
   async function attachSelectedDocument(target: EventItem) {
     if (!file || !group) return;
     const targetTask = tasks.find((task) => task.id === target.task_id);
-    const contextAge = group.group_kind === "location" ? targetTask?.age_from ?? null : age;
+    const contextAge = isKidsGroup(group) ? 7 : group.group_kind === "location" ? targetTask?.age_from ?? null : age;
     let asset = pendingUpload.current?.file === file ? pendingUpload.current.asset : null;
     if (!asset || asset.context_group_id !== group.id || asset.context_age !== contextAge) {
       asset = await uploadPrivateFile(client, file, { bucket: "task-documents", ownerId: profile.id, groupId: group.id, age: contextAge, contextType: "event_task_material" });
@@ -419,7 +436,8 @@ function EventEditor({ client, profile, groups, initialGroupId, event, isCreatin
   }
 
   const canAttachToSaved = Boolean(persistedEvent && canEdit && persistedEvent.event_type === "training"
-    && eventType === "training" && persistedEvent.group_id === groupId && (persistedEvent.task_id ?? "") === taskId);
+    && eventType === "training" && persistedEvent.group_id === groupId && (persistedEvent.task_id ?? "") === taskId
+    && (additionalEventTask(persistedEvent)?.task_id ?? "") === secondaryTaskId);
 
   async function attachDocument() {
     if (busy || preparingDocument || !file || !persistedEvent || !canAttachToSaved) return;
@@ -441,6 +459,11 @@ function EventEditor({ client, profile, groups, initialGroupId, event, isCreatin
     if (eventType === "training" && customTask && !title.trim()) { setMessage("Вкажіть завдання заняття."); return; }
     if (!group || !canEdit) { setMessage("Виберіть призначену вам групу та перевірте право редагування події."); return; }
     if (eventType === "training" && group.group_kind !== "goalkeeper" && taskId && !selectedTaskLabel) { setMessage("Оберіть завдання з актуального переліку цієї групи або очистьте попередній вибір."); return; }
+    if (eventType === "training" && isKidsGroup(group)) {
+      if (!taskId && !customTask) { setMessage("Оберіть принаймні одне завдання для заняття Kids."); return; }
+      if (secondaryTaskId && (!taskId || secondaryTaskId === taskId)) { setMessage("Оберіть два різні завдання."); return; }
+      if (secondaryTaskId && !secondaryLabel) { setMessage("Друге завдання недоступне. Виберіть його з актуального переліку або приберіть."); return; }
+    }
     const minutes = durationMinutes(duration);
     if (minutes == null) { setMessage("Вкажіть цілу тривалість від 15 до 360 хвилин."); return; }
     if (file && eventType === "training") {
@@ -473,18 +496,25 @@ function EventEditor({ client, profile, groups, initialGroupId, event, isCreatin
         original_start_at: creating ? null : rescheduled ? persistedEvent?.original_start_at ?? persistedEvent?.start_at ?? null : persistedEvent?.original_start_at ?? null,
         is_rescheduled: creating ? false : rescheduled || persistedEvent?.is_rescheduled || false,
         updated_by: profile.id,
-        ...(creating ? { created_by: profile.id, idempotency_key: crypto.randomUUID() } : {}),
+        ...(creating ? { created_by: profile.id, idempotency_key: idempotencyKey } : {}),
       };
-      const result = creating
-        ? await client.from("events").insert(payload).select("id").single()
-        : await client.from("events").update(payload).eq("id", persistedEvent!.id).select("id").single();
+      const nextSecondary = eventType === "training" && isKidsGroup(group) ? secondaryTaskId || null : null;
+      const result = isKidsGroup(group)
+        ? await saveKidsEvent(client, creating ? null : persistedEvent!.id, payload, nextSecondary, persistedEvent?.updated_at)
+        : creating
+          ? await client.from("events").insert(payload).select("id").single()
+          : await client.from("events").update(payload).eq("id", persistedEvent!.id).select("id").single();
       if (result.error) {
-        const fallback = safeError(result.error, away ? "Подію не збережено." : "Подію не збережено. Перевірте конфлікти часу й поля.");
+        const fallback = kidsEventSaveError(result.error) ?? safeError(result.error, away ? "Подію не збережено." : "Подію не збережено. Перевірте конфлікти часу й поля.");
         setMessage(!away && result.error.code === "23P01" ? await venueConflictMessage(client, bookingVenueId, nextStart, minutes, part, persistedEvent?.id ?? null, fallback) : fallback);
         return;
       }
       const savedId = result.data.id as string;
-      const savedEvent: EventItem = { ...persistedEvent, ...payload, id: savedId, status: persistedEvent?.status ?? "scheduled", groups: group, venues: venue ?? null, methodology_tasks: selectedTask ?? (savedTask?.id === taskId ? persistedEvent?.methodology_tasks : null) };
+      const savedEvent: EventItem = { ...persistedEvent, ...payload, id: savedId,
+        updated_at: "updated_at" in result.data ? result.data.updated_at as string : persistedEvent?.updated_at,
+        status: persistedEvent?.status ?? "scheduled", groups: group, venues: venue ?? null,
+        methodology_tasks: eventType === "training" ? selectedTask ?? (savedTask?.id === taskId ? persistedEvent?.methodology_tasks : null) : null,
+        event_additional_tasks: nextSecondary ? { task_id: nextSecondary, methodology_tasks: selectedSecondaryTask ?? retainedSecondary?.methodology_tasks ?? null } : null };
       setPersistedEvent(savedEvent);
       clearDraft(eventDraftKey);
       onPersisted();
@@ -568,7 +598,7 @@ function EventEditor({ client, profile, groups, initialGroupId, event, isCreatin
     {persistedEvent && !creating && <button type="button" className="secondary-action" onClick={() => onCreateSimilar(persistedEvent)} disabled={busy}><Repeat2 size={17} />Створити подібне</button>}
     <button form="event-form" className="primary-action" disabled={busy || preparingDocument || !canEdit}>{preparingDocument ? "Стискання документа…" : busy ? "Збереження…" : creating ? "Створити подію" : "Зберегти зміни"}</button>
   </>;
-  return <Modal title={persistedEvent && !creating ? `Редагування · ${group ? groupCode(group) : ""}` : `Нова подія · ${group ? groupCode(group) : ""}`} onClose={() => { if (!busy) onClose(); }} wide footer={footer}><form id="event-form" className="event-editor-form" onSubmit={save}><div className="span-2"><DraftStatus state={draftState} onClear={draftState !== "idle" ? () => { clearDraft(eventDraftKey); applyDraft(initialDraft); setDraftState("idle"); } : undefined} /></div>{!creating && !canEdit && <StatusMessage kind="warning">Редагувати та прибирати цю подію може її тренер або адміністратор.</StatusMessage>}<fieldset className="form-grid event-editor-fields" disabled={busy || preparingDocument || (!creating && !canEdit)}>{creating && <label className="span-2"><span>Група події</span><select value={groupId} required onChange={(e) => { setGroupId(e.target.value); setTaskId(""); setTitle(""); void chooseFile(null); }}><option value="" disabled>Виберіть групу</option>{groups.map((item) => <option value={item.id} key={item.id}>{groupCode(item)}</option>)}</select></label>}<label><span>Тип події</span><select value={eventType} onChange={(e) => setEventType(e.target.value as EventItem["event_type"])}>{Object.entries(EVENT_LABELS).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></label><label><span>Дата</span><input type="date" value={date} onChange={(e) => setDate(e.target.value)} required /></label><label><span>Час (Київ)</span><input type="time" value={time} onChange={(e) => setTime(e.target.value)} required /></label><label><span>Тривалість, хв</span><input type="text" inputMode="numeric" pattern="[0-9]+" value={duration} onChange={(e) => { if (/^\d*$/.test(e.target.value)) setDuration(durationInput(e.target.value)); }} onBlur={() => setDuration(durationInput(duration))} aria-label="Тривалість у хвилинах" required /><small className="field-hint">Цілі хвилини, від 15 до 360.</small></label><VenueBookingSelector client={client} venues={venues} venueId={bookingVenueId} part={bookingPart} locked={Boolean(fixedVenueId)} startAt={date && time ? combineKyivDateTime(date, time) : null} minutes={durationMinutes(duration)} excludeEventId={!creating ? persistedEvent?.id : null} checkAvailability={creating || persistedEvent?.status === "scheduled"} onVenueChange={(id) => { setVenueId(id); setVenuePart("whole"); }} onPartChange={setVenuePart} onBlockedChange={setVenueBlocked} />{eventType === "training" && <><label className="span-2"><span>Навчальне завдання</span><select aria-label="Навчальне завдання" value={taskId} onChange={(e) => setTaskId(e.target.value)}><option value="">{savedTask?.id === null ? "Залишити збережене завдання" : "Не вибрано"}</option>{previousTaskOption && <option value={previousTaskOption.id}>{previousTaskOption.label} (раніше вибране)</option>}{group?.group_kind !== "goalkeeper" && taskId && !selectedTaskLabel && <option value={taskId} disabled>Попереднє завдання недоступне</option>}{availableTasks.map((task) => <option key={task.id} value={task.id}>{taskLabel(task)}</option>)}</select>{selectedTaskLabel && <p className="task-selection-text">{selectedTaskLabel}</p>}{group && group.group_kind !== "goalkeeper" && !availableTasks.length && !previousTaskOption && <small className="field-hint">Готових навчальних завдань для цієї групи немає.</small>}{taskId && <small className="field-hint">Ця команда вже використовувала завдання {usageCount} разів.</small>}</label>{customTask && <label className="span-2"><span>Збережене завдання заняття</span><input value={title} onChange={(e) => setTitle(e.target.value)} required /></label>}<label className="span-2"><span>Документ із вправами</span><input ref={fileInputRef} type="file" accept={TRAINING_DOCUMENT_ACCEPT} disabled={!customTask && !taskId && group?.group_kind !== "goalkeeper"} onChange={(e) => void chooseFile(e.target.files?.[0] ?? null)} /><small className="field-hint">PDF, Word (.docx), JPG, PNG або WebP · до 1 МБ після автоматичного стискання.</small>{preparingDocument && <small className="field-hint" role="status">Спробуємо стиснути документ. Зачекайте…</small>}{preparedDocument && <small className="field-hint" role="status">{preparedDocument.file.size < preparedDocument.originalSize ? `Стиснуто: ${trainingDocumentSize(preparedDocument.originalSize)} → ${trainingDocumentSize(preparedDocument.file.size)}.` : `Стискання перевірено: ${trainingDocumentSize(preparedDocument.file.size)}. Менший оригінал залишено.`} {preparedDocument.note}</small>}{documentUrl && <a href={documentUrl} target="_blank" rel="noopener noreferrer" className="field-hint">Переглянути файл перед прикріпленням</a>}{!customTask && !taskId && group?.group_kind !== "goalkeeper" && <small className="field-hint">Спочатку виберіть навчальне завдання.</small>}{file && <small className="field-hint" role="status">Вибрано «{file.name}». Документ ще не прикріплено. {canAttachToSaved ? "Натисніть «Прикріпити документ» або «Зберегти зміни»." : creating ? "Натисніть «Створити подію», щоб зберегти заняття разом із документом." : "Збережіть зміни заняття разом із документом."}</small>}</label>{persistedEvent && <div className="span-2"><button type="button" className="secondary-action" disabled={busy || !file || !canAttachToSaved} onClick={() => void attachDocument()}>Прикріпити документ</button></div>}{persistedEvent && <EventMaterials client={client} eventId={persistedEvent.id} taskId={persistedEvent.task_id} revision={materialsRevision} />}</>}<label className="span-2"><span>Завдання тренера</span><textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={3} /></label>{supportsOrganizationalNeeds(eventType) && <fieldset className="span-2 organizational-needs"><legend>Організаційні потреби</legend><p>Позначте все, що потрібно підготувати для цієї події.</p><div className="checkbox-grid">{ORGANIZATIONAL_NEED_OPTIONS.map((option) => <label className="check-field" key={option}><input type="checkbox" checked={selectedNeeds.includes(option)} onChange={(input) => setSelectedNeeds((current) => input.target.checked ? [...current, option] : current.filter((item) => item !== option))} /><span>{option}</span></label>)}</div>{selectedNeeds.includes("Інше") && <label className="other-need"><span>Уточніть іншу потребу</span><input value={otherNeed} onChange={(input) => setOtherNeed(input.target.value)} required /></label>}</fieldset>}
+  return <Modal title={persistedEvent && !creating ? `Редагування · ${group ? groupCode(group) : ""}` : `Нова подія · ${group ? groupCode(group) : ""}`} onClose={() => { if (!busy) onClose(); }} wide footer={footer}><form id="event-form" className="event-editor-form" onSubmit={save}><div className="span-2"><DraftStatus state={draftState} onClear={draftState !== "idle" ? () => { clearDraft(eventDraftKey); applyDraft(initialDraft); setDraftState("idle"); } : undefined} /></div>{!creating && !canEdit && <StatusMessage kind="warning">Редагувати та прибирати цю подію може її тренер або адміністратор.</StatusMessage>}<fieldset className="form-grid event-editor-fields" disabled={busy || preparingDocument || (!creating && !canEdit)}>{creating && <label className="span-2"><span>Група події</span><select value={groupId} required onChange={(e) => { setGroupId(e.target.value); setTaskId(""); setSecondaryTaskId(""); setShowSecondTask(false); setTitle(""); void chooseFile(null); }}><option value="" disabled>Виберіть групу</option>{groups.map((item) => <option value={item.id} key={item.id}>{groupCode(item)}</option>)}</select></label>}<label><span>Тип події</span><select value={eventType} onChange={(e) => setEventType(e.target.value as EventItem["event_type"])}>{Object.entries(EVENT_LABELS).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></label><label><span>Дата</span><input type="date" value={date} onChange={(e) => setDate(e.target.value)} required /></label><label><span>Час (Київ)</span><input type="time" value={time} onChange={(e) => setTime(e.target.value)} required /></label><label><span>Тривалість, хв</span><input type="text" inputMode="numeric" pattern="[0-9]+" value={duration} onChange={(e) => { if (/^\d*$/.test(e.target.value)) setDuration(durationInput(e.target.value)); }} onBlur={() => setDuration(durationInput(duration))} aria-label="Тривалість у хвилинах" required /><small className="field-hint">Цілі хвилини, від 15 до 360.</small></label><VenueBookingSelector client={client} venues={venues} venueId={bookingVenueId} part={bookingPart} locked={Boolean(fixedVenueId)} startAt={date && time ? combineKyivDateTime(date, time) : null} minutes={durationMinutes(duration)} excludeEventId={!creating ? persistedEvent?.id : null} checkAvailability={creating || persistedEvent?.status === "scheduled"} onVenueChange={(id) => { setVenueId(id); setVenuePart("whole"); }} onPartChange={setVenuePart} onBlockedChange={setVenueBlocked} />{eventType === "training" && <><label className="span-2"><span>Навчальне завдання</span><select aria-label="Навчальне завдання" value={taskId} onChange={(e) => setTaskId(e.target.value)}><option value="">{savedTask?.id === null ? "Залишити збережене завдання" : "Не вибрано"}</option>{previousTaskOption && <option value={previousTaskOption.id}>{previousTaskOption.label} (раніше вибране)</option>}{group?.group_kind !== "goalkeeper" && taskId && !selectedTaskLabel && <option value={taskId} disabled>Попереднє завдання недоступне</option>}{availableTasks.filter(task => !isKidsGroup(group) || task.id !== secondaryTaskId).map((task) => <option key={task.id} value={task.id}>{taskLabel(task)}</option>)}</select>{selectedTaskLabel && <p className="task-selection-text">{selectedTaskLabel}</p>}{group && group.group_kind !== "goalkeeper" && !availableTasks.length && !previousTaskOption && <small className="field-hint">Готових навчальних завдань для цієї групи немає.</small>}{taskId && <small className="field-hint">Ця команда вже використовувала завдання {usageCount} разів.</small>}{isKidsGroup(group) && <small className="field-hint">Можна обрати одне або два різні завдання.</small>}</label>{isKidsGroup(group) && (showSecondTask ? <label className="span-2"><span>Друге навчальне завдання (необов’язково)</span><select aria-label="Друге навчальне завдання" value={secondaryTaskId} onChange={e => setSecondaryTaskId(e.target.value)}><option value="">Не додавати друге завдання</option>{retainedSecondary && secondaryTaskId === retainedSecondary.task_id && !availableTasks.some(task => task.id === secondaryTaskId) && <option value={secondaryTaskId}>{secondaryLabel || "Раніше вибране завдання"}</option>}{availableTasks.filter(task => task.id !== taskId).map(task => <option key={task.id} value={task.id}>{taskLabel(task)}</option>)}</select>{secondaryLabel && <p className="task-selection-text">{secondaryLabel}</p>}<button type="button" className="text-action" onClick={() => { setSecondaryTaskId(""); setShowSecondTask(false); }}>Прибрати друге завдання</button></label> : <div className="span-2"><button type="button" className="secondary-action" disabled={!taskId} onClick={() => setShowSecondTask(true)}>Додати друге завдання</button></div>)}{customTask && <label className="span-2"><span>Збережене завдання заняття</span><input value={title} onChange={(e) => setTitle(e.target.value)} required /></label>}<label className="span-2"><span>Документ із вправами</span><input ref={fileInputRef} type="file" accept={TRAINING_DOCUMENT_ACCEPT} disabled={!customTask && !taskId && group?.group_kind !== "goalkeeper"} onChange={(e) => void chooseFile(e.target.files?.[0] ?? null)} /><small className="field-hint">PDF, Word (.docx), JPG, PNG або WebP · до 1 МБ після автоматичного стискання.</small>{preparingDocument && <small className="field-hint" role="status">Спробуємо стиснути документ. Зачекайте…</small>}{preparedDocument && <small className="field-hint" role="status">{preparedDocument.file.size < preparedDocument.originalSize ? `Стиснуто: ${trainingDocumentSize(preparedDocument.originalSize)} → ${trainingDocumentSize(preparedDocument.file.size)}.` : `Стискання перевірено: ${trainingDocumentSize(preparedDocument.file.size)}. Менший оригінал залишено.`} {preparedDocument.note}</small>}{documentUrl && <a href={documentUrl} target="_blank" rel="noopener noreferrer" className="field-hint">Переглянути файл перед прикріпленням</a>}{!customTask && !taskId && group?.group_kind !== "goalkeeper" && <small className="field-hint">Спочатку виберіть навчальне завдання.</small>}{file && <small className="field-hint" role="status">Вибрано «{file.name}». Документ ще не прикріплено. {canAttachToSaved ? "Натисніть «Прикріпити документ» або «Зберегти зміни»." : creating ? "Натисніть «Створити подію», щоб зберегти заняття разом із документом." : "Збережіть зміни заняття разом із документом."}</small>}</label>{persistedEvent && <div className="span-2"><button type="button" className="secondary-action" disabled={busy || !file || !canAttachToSaved} onClick={() => void attachDocument()}>Прикріпити документ</button></div>}{persistedEvent && <EventMaterials client={client} eventId={persistedEvent.id} taskId={persistedEvent.task_id} secondaryTaskId={additionalEventTask(persistedEvent)?.task_id} revision={materialsRevision} />}</>}<label className="span-2"><span>Завдання тренера</span><textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={3} /></label>{supportsOrganizationalNeeds(eventType) && <fieldset className="span-2 organizational-needs"><legend>Організаційні потреби</legend><p>Позначте все, що потрібно підготувати для цієї події.</p><div className="checkbox-grid">{ORGANIZATIONAL_NEED_OPTIONS.map((option) => <label className="check-field" key={option}><input type="checkbox" checked={selectedNeeds.includes(option)} onChange={(input) => setSelectedNeeds((current) => input.target.checked ? [...current, option] : current.filter((item) => item !== option))} /><span>{option}</span></label>)}</div>{selectedNeeds.includes("Інше") && <label className="other-need"><span>Уточніть іншу потребу</span><input value={otherNeed} onChange={(input) => setOtherNeed(input.target.value)} required /></label>}</fieldset>}
           <label className="span-2">
             <span id="coach-event-comment-label">Коментар для адміністратора</span>
             <textarea

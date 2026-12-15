@@ -8,7 +8,7 @@ import { loadEventMaterials } from "@/lib/supabase/event-materials";
 import { openPrivateFile } from "@/lib/supabase/files";
 import { StatusMessage } from "./workspace-ui";
 
-export function EventMaterials({ client, eventId, taskId, revision = 0 }: { client: SupabaseClient; eventId: string; taskId?: string | null; revision?: number }) {
+export function EventMaterials({ client, eventId, taskId, secondaryTaskId, revision = 0 }: { client: SupabaseClient; eventId: string; taskId?: string | null; secondaryTaskId?: string | null; revision?: number }) {
   const [assets, setAssets] = useState<FileAsset[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -16,13 +16,13 @@ export function EventMaterials({ client, eventId, taskId, revision = 0 }: { clie
   useEffect(() => {
     let active = true;
     setLoading(true); setError(null);
-    void loadEventMaterials(client, eventId, taskId).then((found) => {
+    void loadEventMaterials(client, eventId, taskId, secondaryTaskId).then((found) => {
       if (active) setAssets(found);
     }).catch(() => {
       if (active) setError("Не вдалося завантажити перелік документів. Повторіть завантаження.");
     }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [client, eventId, taskId, revision, retry]);
+  }, [client, eventId, taskId, secondaryTaskId, revision, retry]);
 
   async function open(asset: FileAsset) {
     try { await openPrivateFile(client, asset); }

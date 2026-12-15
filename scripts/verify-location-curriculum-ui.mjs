@@ -54,8 +54,8 @@ try {
     check(await page.evaluate(() => { const row = curriculumQa.db.events.at(-1); return { groupId: row.group_id, taskId: row.task_id }; }), { groupId: `group-${scope}`, taskId }, `${scope}: save carries the task ID and correct group`);
     await page.reload();
     await page.getByLabel("Команда").selectOption("__all_coach_groups__");
-    await page.locator(".calendar-event").filter({ hasText: `Лок. №16 ${scope}` }).last().click();
-    check(await page.getByRole("dialog").innerText().then(text=>text.includes(scope.startsWith("U")?`${scope}A`:`Лок. №16 ${scope}`)), true, `${scope}: correct group after reload`);
+    await page.locator(".calendar-event").filter({ hasText: `Лок. №16 ${scope === "Junior" ? "Kids" : scope}` }).last().click();
+    check(await page.getByRole("dialog").innerText().then(text=>text.includes(scope.startsWith("U")?`${scope}A`:`Лок. №16 ${scope === "Junior" ? "Kids" : scope}`)), true, `${scope}: correct group after reload`);
     check(await page.getByLabel("Навчальне завдання", { exact: true }).inputValue(), taskId, `${scope}: correct task after reload`);
     await page.getByRole("button", { name: "Закрити", exact: true }).click();
   }

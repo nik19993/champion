@@ -84,6 +84,8 @@ export interface Guardian {
 }
 
 export interface EventItem {
+  updated_at?: string;
+  event_additional_tasks?: import("./event-tasks").AdditionalEventTask | import("./event-tasks").AdditionalEventTask[] | null;
   id: string;
   group_id: string;
   event_type: EventType;
@@ -176,7 +178,7 @@ export interface MonthlyStarAward {
 }
 
 export interface MethodologyTask {
-  audience?: "field" | "goalkeeper";
+  audience?: "field" | "goalkeeper" | "kids";
   goalkeeper_stage?: string | null;
   context?: "play" | "standard";
   updated_at: string;
@@ -278,6 +280,7 @@ export interface OperationalItem {
 }
 
 export interface OperationalReportEvent {
+  event_additional_tasks?: import("./event-tasks").AdditionalEventTask | import("./event-tasks").AdditionalEventTask[] | null;
   start_at: string;
   event_type: EventType;
   venue_part?: "whole" | "left" | "right";

@@ -13,6 +13,9 @@ export function locationCurriculumRange(group: { group_kind?: string; team_suffi
   return LOCATION_CURRICULUM_AGES[group.team_suffix as keyof typeof LOCATION_CURRICULUM_AGES];
 }
 export const TASK_SELECT = "id, phase, level, component, title, description, age_from, age_to, sort_order, is_active, audience, goalkeeper_stage, context";
+export function isKidsGroup(group: Pick<GroupSummary,"group_kind"|"team_suffix"> | undefined) {
+  return group?.group_kind === "location" && group.team_suffix === "Junior";
+}
 export function taskLabel(task: Pick<MethodologyTask,"component"|"title"|"description">) {
   const title=task.title.trim();
   const element=task.component?.trim();
@@ -26,6 +29,7 @@ export function taskForGroup(
   use: "program" | "planning" = "program",
 ) {
   if (!group || !task.is_active) return false;
+  if (task.audience === "kids") return isKidsGroup(group);
   if (group.group_kind === "goalkeeper") {
     const stage=group.team_suffix ?? /([ABC])$/.exec(group.display_code ?? group.code)?.[1];
     return task.audience === "goalkeeper" && task.goalkeeper_stage === stage;

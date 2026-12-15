@@ -654,6 +654,37 @@ export type Database = {
           },
         ]
       }
+      event_additional_tasks: {
+        Row: {
+          event_id: string
+          task_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          event_id: string
+          task_id: string
+        }
+        Update: {
+          event_id?: string
+          task_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "event_additional_tasks_event_id_fkey"
+            columns: ["event_id"]
+            isOneToOne: true
+            referencedRelation: "events"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "event_additional_tasks_task_id_fkey"
+            columns: ["task_id"]
+            isOneToOne: false
+            referencedRelation: "methodology_tasks"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       event_materials: {
         Row: {
           actor_id: string | null
@@ -3309,22 +3340,7 @@ export type Database = {
           usage_count: number | null
         }
         ComputedFields: never
-        Relationships: [
-          {
-            foreignKeyName: "events_group_id_fkey"
-            columns: ["group_id"]
-            isOneToOne: false
-            referencedRelation: "groups"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "events_task_id_fkey"
-            columns: ["task_id"]
-            isOneToOne: false
-            referencedRelation: "methodology_tasks"
-            referencedColumns: ["id"]
-          },
-        ]
+        Relationships: []
       }
     }
     Functions: {
@@ -3699,6 +3715,15 @@ export type Database = {
           p_expected_group_id: string
           p_group_id: string
           p_player_id: string
+        }
+        Returns: Json
+      }
+      save_kids_event: {
+        Args: {
+          p_event_id: string
+          p_expected_updated_at?: string
+          p_secondary_task_id?: string
+          p_values: Json
         }
         Returns: Json
       }

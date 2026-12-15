@@ -1,4 +1,5 @@
 "use client";
+import { eventTaskLabel } from "@/lib/domain/event-tasks";
 
 import { useWorkspaceRefresh, workspaceRefreshBlocked } from "@/lib/browser/use-automatic-refresh";
 
@@ -59,6 +60,7 @@ interface AdminGroupEvent {
   venue_part?: "whole" | "left" | "right";
   venues?: Relation<{ name: string; parent_venue_id?: string | null }>;
   methodology_tasks?: Relation<{ title: string }>;
+  event_additional_tasks?: import("@/lib/domain/event-tasks").AdditionalEventTask | import("@/lib/domain/event-tasks").AdditionalEventTask[] | null;
 }
 
 const EVENT_STATUS_LABELS: Record<AdminGroupEvent["status"], string> = {
@@ -320,7 +322,7 @@ function GroupMonthlyPlan({ client, group }: { client: SupabaseClient; group: Gr
     if (!silent) setLoading(true);
     setError(null);
     void client.from("events")
-      .select("id, event_type, start_at, duration_minutes, venue_part, status, title, notes, organizational_need, coach_comment, coach:profiles!events_coach_id_fkey(full_name), venues(name, parent_venue_id), methodology_tasks(title)")
+      .select("id, event_type, start_at, duration_minutes, venue_part, status, title, notes, organizational_need, coach_comment, coach:profiles!events_coach_id_fkey(full_name), venues(name, parent_venue_id), methodology_tasks(title), event_additional_tasks(task_id, methodology_tasks(title, component, description))")
       .eq("group_id", group.id)
       .gte("start_at", bounds.start)
       .lt("start_at", bounds.end)
@@ -355,10 +357,9 @@ function GroupMonthlyPlan({ client, group }: { client: SupabaseClient; group: Gr
     {loading ? <LoadingState label="Завантажуємо план групи…" /> : !events.length ? <EmptyState title="Подій у цьому місяці немає">План залишається доступним навіть для групи без гравців або призначеного тренера.</EmptyState> : view === "list" ? <div className="group-plan-list">{events.map((event) => {
       const coach = relationOne(event.coach);
       const venue = relationOne(event.venues);
-      const task = relationOne(event.methodology_tasks);
       return <article key={event.id} className={event.status === "cancelled" ? "cancelled" : ""}>
         <div className="group-plan-date"><b>{formatDate(event.start_at)}</b><span>{formatTime(event.start_at)} · {event.duration_minutes} хв</span></div>
-        <div className="group-plan-copy"><div><Pill tone="plum">{EVENT_LABELS[event.event_type]}</Pill><Pill tone={event.status === "completed" ? "success" : event.status === "cancelled" ? "danger" : "neutral"}>{EVENT_STATUS_LABELS[event.status]}</Pill></div><h4>{task?.title ?? event.title ?? "Завдання або назву не вказано"}</h4><p><MapPin size={15} />{eventVenueLabel(venue?.name, event.venue_part, Boolean(venue?.parent_venue_id))}</p><p><Users size={15} />{coach?.full_name ?? "Видалений тренер"}</p>{event.organizational_need && <small><b>Організаційні потреби:</b> {event.organizational_need}</small>}{event.notes && <small><b>Уточнення:</b> {event.notes}</small>}</div>
+        <div className="group-plan-copy"><div><Pill tone="plum">{EVENT_LABELS[event.event_type]}</Pill><Pill tone={event.status === "completed" ? "success" : event.status === "cancelled" ? "danger" : "neutral"}>{EVENT_STATUS_LABELS[event.status]}</Pill></div><h4>{eventTaskLabel(event, "Завдання або назву не вказано")}</h4><p><MapPin size={15} />{eventVenueLabel(venue?.name, event.venue_part, Boolean(venue?.parent_venue_id))}</p><p><Users size={15} />{coach?.full_name ?? "Видалений тренер"}</p>{event.organizational_need && <small><b>Організаційні потреби:</b> {event.organizational_need}</small>}{event.notes && <small><b>Уточнення:</b> {event.notes}</small>}</div>
       </article>;
     })}</div> : <div className="group-plan-calendar-wrap"><div className="group-plan-weekdays">{["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Нд"].map((day) => <span key={day}>{day}</span>)}</div><div className="group-plan-calendar">{cells.map((date, index) => {
       if (!date) return <div className="empty" key={`empty-${index}`} />;
