@@ -1,5 +1,6 @@
 "use client";
 import { BulkContentActions } from "@/components/admin/bulk-content-actions";
+import { BundledMethodologyFiles } from "@/components/common/bundled-methodology-files";
 import { readContentRows } from "@/lib/domain/content-batch";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -558,7 +559,8 @@ function MaterialsManagement({
                   <div><h3>{section.title}</h3>{section.description && <p>{section.description}</p>}<small>{section.is_active ? "Доступний тренерам" : "Прихований від тренерів"}</small></div>
                   <div className="inline-actions"><button type="button" className="secondary-action small" onClick={() => editSection(section)}><Pencil size={15} />Редагувати</button><button type="button" className="secondary-action small" onClick={() => void toggleSection(section)}>{section.is_active ? "Приховати" : "Показати"}</button></div>
                 </div>
-                {(section.methodology_section_materials ?? []).length ? <div className="file-list">{(section.methodology_section_materials ?? []).map((material) => { const asset = materialAsset(material); return <div className="methodology-material-row" key={material.id}><button type="button" disabled={!asset} onClick={() => asset && void openPrivateFile(client, asset)}><FileText /><span><b>{material.title || asset?.original_name || "Матеріал"}</b>{material.description && <small>{material.description}</small>}</span></button><button type="button" className="secondary-action small" onClick={() => void toggleMaterial(material)}>{material.is_active ? "Приховати" : "Показати"}</button></div>; })}</div> : <p className="muted">У цьому розділі матеріалів ще немає.</p>}
+                <BundledMethodologyFiles bundledKey={section.bundled_key} />
+                {(section.methodology_section_materials ?? []).length ? <div className="file-list">{(section.methodology_section_materials ?? []).map((material) => { const asset = materialAsset(material); return <div className="methodology-material-row" key={material.id}><button type="button" disabled={!asset} onClick={() => asset && void openPrivateFile(client, asset)}><FileText /><span><b>{material.title || asset?.original_name || "Матеріал"}</b>{material.description && <small>{material.description}</small>}</span></button><button type="button" className="secondary-action small" onClick={() => void toggleMaterial(material)}>{material.is_active ? "Приховати" : "Показати"}</button></div>; })}</div> : section.bundled_key ? null : <p className="muted">У цьому розділі матеріалів ще немає.</p>}
               </article>
             ))}
           </div>
