@@ -18,7 +18,7 @@ for (let age = 6; age <= 17; age++) for (const phase of ["attack", "defence"]) f
   const id = `task-${age}-${phase}-${level}-${context}`;
   tasks.push({ id, title: `U${age} ${phase} ${level} ${context}`, phase, level, context, is_active: true, audience: "field", age_from: age, age_to: age });
 }
-if (detailedKids) tasks.push(...sourceTasks.map((task,index) => ({ id: `kids-${index+1}`, title: task.title, component: task.category, phase: "attack", level: "individual", context: "play", audience: "kids", age_from: 5, age_to: 7, is_active: true, sort_order: index })));
+tasks.push(...sourceTasks.map((task,index) => ({ id: `kids-${index+1}`, title: task.title, component: task.category, phase: "attack", level: "individual", context: "play", audience: "kids", age_from: 5, age_to: 7, is_active: true, sort_order: index })));
 const initial = { events: [], file_assets: [], event_materials: [], methodology_materials: [] };
 const db = JSON.parse(localStorage.getItem("curriculum-qa") ?? "null") ?? initial;
 db.venues = [{ id: "venue-test", name: "Тестовий зал", is_active: true, venue_type: "hall" }];

@@ -33,7 +33,7 @@ test('location names preserve the agreed A/B/C age bands',()=>{
   }
 });
 
-test('Junior uses U7 curriculum without inventing a player age band',()=>{
+test('Kids uses its own catalogue without inventing a player age band',()=>{
   const junior={...other, id:'junior', team_suffix:'Junior', code:locationGroupCode(15,'Junior')};
   assert.equal(junior.code,'Локація № 15 Junior');
   assert.equal(locationAgeRange(junior),null);
@@ -41,7 +41,7 @@ test('Junior uses U7 curriculum without inventing a player age band',()=>{
   assert.equal(fixedTrainingVenue(junior,'training'),'hall15');
   assert.deepEqual(groupsInScope([...groups,junior],'location:school15').map(g=>g.id),['other','junior']);
   assert.deepEqual(locationCurriculumRange(junior),{min:7,max:7});
-  for(let age=4;age<=18;age++) assert.equal(taskForGroup({is_active:true,audience:'field',age_from:age,age_to:age},junior),age===7);
+  for(let age=4;age<=18;age++) assert.equal(taskForGroup({is_active:true,audience:'field',age_from:age,age_to:age},junior),false);
 });
 
 test('location curricula include every task in the confirmed ranges in both program and planning',()=>{
@@ -49,7 +49,7 @@ test('location curricula include every task in the confirmed ranges in both prog
   for(let age=6;age<=18;age++) for(const phase of ['attack','defence']) for(const level of ['individual','group','team']) for(const context of ['play','standard']) {
     catalog.push({id:`${age}-${phase}-${level}-${context}`,is_active:true,audience:'field',age_from:age,age_to:age,phase,level,context});
   }
-  for(const [category,min,max] of [['Junior',7,7],['A',6,8],['B',9,10],['C',11,13]]) {
+  for(const [category,min,max] of [['A',6,8],['B',9,10],['C',11,13]]) {
     const group={...one,team_suffix:category};
     const expected=catalog.filter(task=>task.age_from>=min&&task.age_from<=max).map(task=>task.id);
     for(const use of ['program','planning']) {
@@ -101,5 +101,5 @@ test('numbered Junior teams keep the category and use compact display labels', a
   assert.equal(groupCode({code:locationGroupCode(5,'Junior',2)}),'Лок. №5 Kids 2');
   assert.equal(groupCode({code:'Локація № 15 A'}),'Лок. №15 A');
   assert.equal(groupCode({code:'U17A'}),'U17A');
-  assert.equal(taskForGroup({is_active:true,audience:'field',age_from:7,age_to:7},{...one,team_suffix:'Junior',team_number:2}),true);
+  assert.equal(taskForGroup({is_active:true,audience:'field',age_from:7,age_to:7},{...one,team_suffix:'Junior',team_number:2}),false);
 });

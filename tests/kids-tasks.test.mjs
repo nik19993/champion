@@ -10,6 +10,11 @@ test('source tasks are available only to active Kids programs, including a secon
   for(const group of [{group_kind:'location',team_suffix:'A'},{group_kind:'location',team_suffix:'B'},{group_kind:'location',team_suffix:'C'},{group_kind:'age',age:7},{group_kind:'age',age:16},{group_kind:'age',age:17},{group_kind:'goalkeeper',team_suffix:'A'},undefined]) assert.equal(taskForGroup(sourceTask,group),false);
   assert.equal(taskForGroup({...sourceTask,is_active:false},{group_kind:'location',team_suffix:'Junior'}),false);
 });
+test('U7 stays available to main U7/U6 planning and location A, but never to Kids planning or programme',()=>{
+  const u7={...sourceTask,audience:'field',age_from:7,age_to:7};
+  for(const team_number of [1,2])for(const use of ['program','planning'])assert.equal(taskForGroup(u7,{group_kind:'location',team_suffix:'Junior',team_number},use),false);
+  for(const group of [{group_kind:'age',age:7,code:'U7'},{group_kind:'age',age:6,code:'U6'},{group_kind:'location',team_suffix:'A'}])assert.equal(taskForGroup(u7,group,'planning'),true);
+});
 test('both task labels and IDs survive object and array relation shapes without duplication',()=>{
   const extra={task_id:'second',methodology_tasks:{title:'Друге',component:'Категорія'}};
   for(const event_additional_tasks of [extra,[{...extra,methodology_tasks:[extra.methodology_tasks]}]]){

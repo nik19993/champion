@@ -19,8 +19,8 @@ const owner=async()=>{await db.exec("reset role;select set_config('request.jwt.c
 const identity=async(id,aal='aal1')=>{await owner();await db.query("select set_config('request.jwt.claims',$1,false)",[JSON.stringify({sub:id,aal})]);await db.exec('set role authenticated');};
 try{
  await db.exec(await readFile(join(root,'supabase/tests/fixtures/kids-two-tasks.sql'),'utf8'));
- const users={};for(const name of ['admin','kids','other','peer','main16','main17'])users[name]=await scalar("insert into profiles(full_name,role)values($1,$2)returning id value",[name,name==='admin'?'admin':'coach']);
- const groups={};for(const name of ['kids','other','main16','main17']){
+ const users={};for(const name of ['admin','kids','other','peer','main7','main16','main17'])users[name]=await scalar("insert into profiles(full_name,role)values($1,$2)returning id value",[name,name==='admin'?'admin':'coach']);
+ const groups={};for(const name of ['kids','other','main7','main16','main17']){
   const age=name.startsWith('main')?Number(name.slice(4)):null;
   groups[name]=(await rows("insert into groups(code,group_kind,team_suffix,age,display_age)values($1,$2,$3,$4,$4)returning *",[name,age?'age':'location',age?'A':'Junior',age]))[0];
   await db.query('insert into coach_group_assignments(coach_id,group_id)values($1,$2)',[users[name],groups[name].id]);
@@ -32,6 +32,15 @@ try{
  const legacyBefore=(await rows('select * from events where id=$1',[legacy]))[0];
  const migration=(await readdir(join(root,'supabase/migrations'))).find(name=>name.endsWith('_kids_catalog_and_two_tasks.sql'));
  assert.ok(migration);await db.exec(await readFile(join(root,'supabase/migrations',migration),'utf8'));
+ // Historical selections are created under the previous policy in this isolated database.
+ const legacySecond=await scalar("insert into events(group_id,event_type,start_at,duration_minutes,coach_id,task_id,title)values($1,'training','2097-01-02',60,$2,(select id from methodology_tasks where audience='kids' and sort_order=25),'Legacy secondary')returning id value",[groups.kids.id,users.kids]);
+ await db.query('insert into event_additional_tasks(event_id,task_id)values($1,$2)',[legacySecond,original[7]]);
+ const legacySecondBefore=(await rows('select * from events where id=$1',[legacySecond]))[0];
+ const restriction=(await readdir(join(root,'supabase/migrations'))).find(name=>name.endsWith('_kids_catalog_only.sql'));
+ assert.ok(restriction);await db.exec(await readFile(join(root,'supabase/migrations',restriction),'utf8'));
+ check((await rows('select * from events where id=$1',[legacySecond]))[0],legacySecondBefore,'catalog restriction preserves legacy secondary event');
+ check((await rows('select task_id from event_additional_tasks where event_id=$1',[legacySecond]))[0].task_id,original[7],'legacy U7 secondary is retained');
+
  check(await rows('select * from methodology_tasks where audience<>$1 order by id',['kids']),oldCatalog,'all original task fields preserved');
  check((await rows('select * from events where id=$1',[legacy]))[0],legacyBefore,'legacy training retained byte for byte');
  const source=JSON.parse(await readFile(join(root,'supabase/seed-data/kids-tasks-5-7.json'),'utf8'));
@@ -40,15 +49,21 @@ try{
  check(kidsTasks.length,25,'source has 25 tasks');
  const catalog=await rows('select * from methodology_tasks');
  const visible=async()=>rows('select id from methodology_tasks where is_active order by id');
- for(const who of ['kids','main16','main17']){
+ for(const who of ['kids','main7','main16','main17']){
   await identity(users[who]);
   const expected=catalog.filter(t=>taskForGroup(t,groups[who],'planning')).map(t=>t.id).sort();
-  check((await visible()).map(t=>t.id),expected,`${who}: UI eligibility and actual RLS agree`);
+  check((await visible()).map(t=>t.id),[...new Set([...expected,...(who==='kids'?[original[7]]:[])])].sort(),`${who}: RLS allows its catalogue plus retained historical labels`);
   if(who.startsWith('main'))check(expected,[original[who.slice(4)]],`${who}: its previous catalogue is unchanged`);
  }
+ await identity(users.other);
+ check((await visible()).map(t=>t.id),kidsTasks.map(t=>t.id).sort(),'Kids coach without historical U7 sees exactly the 25 handbook tasks');
  await identity(users.kids);
  const payload=(task=kidsTasks[0].id)=>({group_id:groups.kids.id,event_type:'training',start_at:new Date(Date.UTC(2098,0,1,8,sequence++*90)).toISOString(),duration_minutes:60,venue_id:null,venue_part:'whole',task_id:task,title:'Synthetic Kids training',notes:null,organizational_need:null,coach_comment:null,needs_substitute:false,idempotency_key:crypto.randomUUID()});
  const save=async(values,extra=null,id=null,version=null)=>scalar('select public.save_kids_event($1,$2,$3,$4) value',[id,JSON.stringify(values),extra,version]);
+ const retainedPrimary=await save({...payload(original[7]),start_at:new Date(legacyBefore.start_at).toISOString(),title:'Legacy'},null,legacy,legacyBefore.updated_at);
+ check(retainedPrimary.task_id,original[7],'historical primary U7 can be retained when editing its event');
+ const retainedSecondary=await save({...payload(kidsTasks[24].id),start_at:new Date(legacySecondBefore.start_at).toISOString(),title:'Legacy secondary'},original[7],legacySecond,legacySecondBefore.updated_at);
+ check(retainedSecondary.secondary_task_id,original[7],'historical secondary U7 can be retained when editing its event');
  for(const task of kidsTasks){
   const p=payload(task.id),saved=await save(p);
   check(saved.task_id,task.id,'save each source task');
@@ -59,7 +74,7 @@ try{
  check(await save(p,kidsTasks[1].id),pair,'lost-response retry returns the original event without a duplicate');
  const before=await scalar('select count(*)::int value from events');
  await reject('select public.save_kids_event(null,$1,$2,null)',[JSON.stringify({...p,notes:'Different draft'}),kidsTasks[1].id],/IDEMPOTENCY_CONFLICT/,'changed retry cannot falsely acknowledge stale values');
- for(const [task,extra,pattern]of[[kidsTasks[0].id,kidsTasks[0].id,/TASKS_MUST_DIFFER/],[null,kidsTasks[1].id,/KIDS_TASK_REQUIRED/],[kidsTasks[0].id,original[16],/TASK_NOT_AVAILABLE/],[original[8],null,/TASK_NOT_AVAILABLE/]]){
+ for(const [task,extra,pattern]of[[kidsTasks[0].id,kidsTasks[0].id,/TASKS_MUST_DIFFER/],[null,kidsTasks[1].id,/KIDS_TASK_REQUIRED/],[kidsTasks[0].id,original[16],/TASK_NOT_AVAILABLE/],[original[8],null,/TASK_NOT_AVAILABLE/],[original[7],null,/TASK_NOT_AVAILABLE/],[kidsTasks[0].id,original[7],/TASK_NOT_AVAILABLE/]]){
   await reject('select public.save_kids_event(null,$1,$2,null)',[JSON.stringify(payload(task)),extra],pattern,'invalid tasks reject the entire save');
   check(await scalar('select count(*)::int value from events'),before,'failed save created no parent event');
  }

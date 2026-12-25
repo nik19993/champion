@@ -29,6 +29,7 @@ export function taskForGroup(
   use: "program" | "planning" = "program",
 ) {
   if (!group || !task.is_active) return false;
+  if (isKidsGroup(group)) return task.audience === "kids";
   if (task.audience === "kids") return isKidsGroup(group);
   if (group.group_kind === "goalkeeper") {
     const stage=group.team_suffix ?? /([ABC])$/.exec(group.display_code ?? group.code)?.[1];

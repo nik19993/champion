@@ -42,7 +42,7 @@ try {
       // Labels carry the complete source title/category, without truncating stored content.
       const labels=await first().locator('option[value^="kids-"]').allTextContents();
       check(labels.every((label,i)=>label.includes(expected[i].split(' · ')[0])),true,'all 25 source titles are complete');
-      check(await first().locator('option[value^="task-7-"]').count(),12,'existing U7 catalog remains');
+      check(await first().locator('option[value^="task-7-"]').count(),0,'Kids picker excludes U7 tasks');
     }
     await close();
   }
@@ -54,6 +54,7 @@ try {
   check(await second().count(),0,'one task does not require a second');
   await page.getByRole('button',{name:'Додати друге завдання',exact:true}).click();
   check(await second().locator('option[value="kids-1"]').count(),0,'second choice excludes first task');
+  check(await second().locator('option[value^="task-"]').count(),0,'second choice excludes all field tasks');
   await second().selectOption('kids-8');
   check(await first().locator('option[value="kids-8"]').count(),0,'first choice excludes second task');
   for(const mode of ['null-save','wrong-save','save-error']){
@@ -95,8 +96,29 @@ try {
   check(titles.every(title=>report.includes(title)),true,'actual administrator monthly plan displays both tasks');await close();
   await page.getByRole('button',{name:'Тест: методика',exact:true}).click();await page.getByRole('tab',{name:'Програма занять',exact:true}).click();await page.getByLabel('Команда').selectOption('group-Junior');
   check(await page.locator('.text-block').count(),25,'methodology displays all source tasks');
+  check(await page.locator('.task-trigger').count(),0,'Kids methodology shows no U7 tasks');
+  check(await page.getByRole('button',{name:'Тактика нападу',exact:true}).count(),0,'Kids programme has no empty U7 panel');
   await page.getByLabel('Команда').selectOption('group-A');
   check(await page.getByRole('heading',{name:'Kids. Завдання для дітей 5–7 років',exact:true}).count(),0,'Kids source catalog is absent from location A methodology');
+  // Old U7 selections remain visible only on their saved event; copying requires a Kids task.
+  await page.evaluate(()=>{
+    const first=curriculumQa.tasks.find(t=>t.id==='task-7-attack-individual-play');
+    const second=curriculumQa.tasks.find(t=>t.id==='task-7-defence-individual-play');
+    const template=curriculumQa.db.events[0];
+    curriculumQa.db.events.push({...template,id:crypto.randomUUID(),task_id:first.id,methodology_tasks:first,event_additional_tasks:{task_id:second.id,methodology_tasks:second},title:'Historical U7',updated_at:new Date().toISOString()});
+    curriculumQa.persist();
+  });
+  await page.reload();await editLast();
+  check([await first().inputValue(),await second().inputValue()],['task-7-attack-individual-play','task-7-defence-individual-play'],'historical U7 selections remain readable');
+  check(await first().locator('option[value^="task-"]').count(),1,'only the retained historical primary is offered on its original event');
+  check(await second().locator('option[value^="task-"]').count(),1,'only the retained historical secondary is offered on its original event');
+  await page.getByRole('button',{name:'Створити подібне',exact:true}).click();
+  check(await first().inputValue(),'','copy clears historical U7 primary');
+  check(await first().locator('option[value^="task-"]').count(),0,'copy offers no U7 choices');
+  check(await second().count(),0,'copy clears historical U7 secondary');
+  await first().selectOption('kids-2');await save(true);
+  check(await page.evaluate(()=>curriculumQa.db.events.at(-1).task_id),'kids-2','copy saves a handbook task');
+  check(await page.evaluate(()=>curriculumQa.db.events.at(-2).task_id),'task-7-attack-individual-play','original historical event is unchanged');
   check(errors,[],'no uncaught browser errors');
   console.log(`PASS: ${checks} browser assertions: one/two tasks, reload, copy, save failures, safe retry, scope, mobile and administrator display.`);
 }catch(error){if(page)console.error((await page.locator('body').innerText()).slice(-5000));throw error;}

@@ -33,7 +33,7 @@ try {
     return route.fulfill({ body: '<!doctype html><html lang="uk"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/style.css"><div id="root"></div><script type="module" src="/fixture.js"></script></html>', contentType: "text/html" });
   });
   await page.goto("https://curriculum-check.test");
-  const expectedTasks = async (scope, phase) => page.evaluate(({ min, max, phase }) => curriculumQa.tasks.filter(task => task.age_from >= min && task.age_to <= max && (!phase || task.phase === phase)), { min: ranges[scope][0], max: ranges[scope][1], phase });
+  const expectedTasks = async (scope, phase) => page.evaluate(({ scope, min, max, phase }) => curriculumQa.tasks.filter(task => (scope === "Junior" ? task.audience === "kids" : task.audience === "field" && task.age_from >= min && task.age_to <= max) && (!phase || task.phase === phase)), { scope, min: ranges[scope][0], max: ranges[scope][1], phase });
   const cases = [["Junior", 7], ["A", 6], ["A", 7], ["A", 8], ...[9, 10].map(age => ["B", age]), ...[11, 12, 13].map(age => ["C", age])];
   let saved = 0;
   for (const [scope, age] of cases) {
@@ -44,7 +44,7 @@ try {
     const expected = await expectedTasks(scope);
     await select.locator("option").nth(expected.length).waitFor({ state: "attached" });
     check(await select.locator("option").evaluateAll(options => options.map(option => option.value).filter(Boolean).sort()), expected.map(task => task.id).sort(), `${scope}: all phases, levels and contexts in the picker`);
-    const taskId = `task-${age}-${saved % 2 ? "defence" : "attack"}-${saved % 3 ? "group" : "individual"}-${saved % 2 ? "play" : "standard"}`;
+    const taskId = scope === "Junior" ? "kids-1" : `task-${age}-${saved % 2 ? "defence" : "attack"}-${saved % 3 ? "group" : "individual"}-${saved % 2 ? "play" : "standard"}`;
     await select.selectOption(taskId);
     check(await page.locator('input[type="file"]').isEnabled(), true, `${scope}: selected task also enables its document field`);
     await page.getByRole("button", { name: "Створити подію", exact: true }).click();
@@ -81,6 +81,11 @@ try {
   for (const scope of Object.keys(ranges)) {
     await page.getByLabel("Команда").selectOption(`group-${scope}`);
     check(await page.getByRole("heading", { name: "Вікову програму цієї групи ще не визначено", exact: true }).count(), 0, `${scope}: program is available`);
+    if (scope === "Junior") {
+      check(await page.locator(".text-block").count(),25,"Kids: own handbook programme only");
+      check(await page.locator(".task-trigger").count(),0,"Kids: U7 tasks are excluded from the programme");
+      continue;
+    }
     for (const phase of ["attack", "defence"]) {
       await page.getByRole("button", { name: phase === "attack" ? "Тактика нападу" : "Тактика захисту", exact: true }).click();
       const expected = await expectedTasks(scope, phase);
