@@ -14,6 +14,18 @@ const bundledFiles: Record<string, BundledFile[]> = {
       href: "/materials/Champion_Match_Rules_5-7_20261225.pdf",
       label: "Матчі для дітей 5–7 років — PDF · 158 КБ",
     },
+    {
+      href: "/materials/Champion_Coach_Handbook_5-7_20261225.pdf",
+      label: "Футбол для дітей 5–7 років. Пам’ятка тренерові — PDF · 466 КБ",
+    },
+    {
+      href: "/materials/Champion_Safe_Environment_20261225.pdf",
+      label: "Безпечне середовище у дитячому футболі — PDF · 149 КБ",
+    },
+    {
+      href: "/materials/Champion_Coach_50_Cases_20261225.pdf",
+      label: "50 практичних ситуацій для тренерів — PDF · 100 КБ",
+    },
   ],
 };
 
